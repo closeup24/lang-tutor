@@ -293,21 +293,86 @@
    "n": 145
   },
   "voices": [
-   [
-    "MAI Voice 2.1 Flash",
-    2,
-    187
-   ],
-   [
-    "MAI Voice 2.1",
-    4,
-    187
-   ],
-   [
-    "ElevenLabs v4 Turbo",
-    1,
-    187
-   ]
+   {
+    "first": 0.42,
+    "name": "ElevenLabs v4 Turbo",
+    "red": 0.4,
+    "stress": 1,
+    "usd1m": 40.0,
+    "words": 143
+   },
+   {
+    "first": 0.66,
+    "name": "MAI Voice 2.1 Flash",
+    "red": 0.7,
+    "stress": 2,
+    "usd1m": 15.0,
+    "words": 143
+   },
+   {
+    "first": 1.96,
+    "name": "HeyGen Turbo",
+    "red": 0.5,
+    "stress": 2,
+    "usd1m": 4.0,
+    "words": 143
+   },
+   {
+    "first": 0.53,
+    "name": "Fish S3 Pro",
+    "red": 0.6,
+    "stress": 2,
+    "usd1m": 27.6,
+    "words": 143
+   },
+   {
+    "first": 0.68,
+    "name": "Voxtral Mini 3.1",
+    "red": 0.5,
+    "stress": 2,
+    "usd1m": 13.0,
+    "words": 143
+   },
+   {
+    "first": 0.62,
+    "name": "Gemini 3.8 Flash Lite",
+    "red": 0.7,
+    "stress": 3,
+    "usd1m": 10.9,
+    "words": 143
+   },
+   {
+    "first": 1.48,
+    "name": "Qwen 3.1 Flash",
+    "red": 0.9,
+    "stress": 3,
+    "usd1m": 1.7,
+    "words": 143
+   },
+   {
+    "first": 1.14,
+    "name": "MAI Voice 2.1",
+    "red": 0.4,
+    "stress": 4,
+    "usd1m": 22.0,
+    "words": 143
+   },
+   {
+    "first": 0.78,
+    "name": "Inworld 2 Flash",
+    "red": 1.2,
+    "stress": 4,
+    "usd1m": 15.0,
+    "words": 143
+   },
+   {
+    "first": 5.04,
+    "name": "Chatterbox",
+    "red": 16.8,
+    "stress": 21,
+    "usd1m": 1.0,
+    "words": 143
+   }
   ]
  },
  "tutors": {

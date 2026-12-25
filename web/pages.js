@@ -37,7 +37,7 @@ async function quality(C, Q, code) {
   const det = (h, ...x) => { const d = el("details"); d.append(el("summary", "", h), ...x); box.append(d); };
   det("Экзамен по голосам", table(["Голос", "Замечено", "Лишняя красная пометка"], Object.entries(ex.voices).map(([k, v]) => [k, v.word + "%", v.falsered + "% фраз"])));
   if (Q.tutors) det("Собеседники", table(["Модель", "По-русски", "По-чешски", "Первое предложение", "Цена 1000 реплик"], Q.tutors.models.map(m => [C.models[m.model] || m.model, num(m.ru), num(m.cs), num(m.first) + " с", "$" + num(m.usd1000.toFixed(2))])), el("p", "dim", "Оценка из 10: средняя двух судей из разных компаний, чей ответ — они не знали."));
-  if (q.voices) det("Сам репетитор: верно ли ставит ударения", table(["Голос", "Ударение не там"], q.voices.map(([n, b, k]) => [n, `${b} из ${k} слов`])), el("p", "dim", "Кнопка «Образец» проверяет себя тем же разбором и при ошибке меняет голос."));
+  if (q.voices) det("Голоса репетитора: качество и цена", table(["Голос", "Ударение не там", "Невнятных звуков", "Начинает через", "1 млн знаков"], q.voices.map(v => [v.name, `${v.stress} из ${v.words} слов`, num(v.red) + "%", v.first ? num(v.first) + " с" : "—", v.usd1m ? "$" + num(v.usd1m) : "—"])), el("p", "dim", "Сейчас — MAI Voice 2.1 Flash. Кнопка «Образец» проверяет себя тем же разбором и при ошибке меняет голос."));
   if (q.round) det("Круговой тест: запись → звуки → чужой голос → Microsoft", table(["Что распознаём", "Слов верно", "Букв верно"], q.round));
   if (Q.date) box.append(el("p", "dim", "Проверено " + Q.date.split("-").reverse().join(".")));
 }
