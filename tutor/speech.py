@@ -5,6 +5,7 @@ from xml.sax.saxutils import escape
 
 from . import api, audio
 
+HEAD = "Ocp-Apim-Subscription-Key"
 LOCALE = {"ru": "ru-RU", "cs": "cs-CZ"}
 PRICE = {"microsoft/mai-voice-2.1-flash": 15e-6, "microsoft/mai-voice-2.1": 22e-6, "elevenlabs/eleven-v4-turbo": 40e-6}      # $ за знак, OpenRouter, 26.12.2026: сам он цену озвучки в ответе не сообщает
 AZURE_SCORES = {"ru"}                                # языки, где Azure умеет оценивать произношение (чешского нет, 25.12.2026)
@@ -24,7 +25,7 @@ async def transcribe(http, wav, code: str) -> str:
     b = audio.wav_bytes(wav)
     if az := azure():
         d = {"locales": [code], "enhancedMode": {"enabled": True, "model": "MAI-Transcribe-2.5"}}
-        r = await http.post(f"https://{az[1]}.api.cognitive.microsoft.com/speechtotext/transcriptions:transcribe?api-version=2025-10-15", headers={"Ocp-Apim-Subscription-Key": az[0]},
+        r = await http.post(f"https://{az[1]}.api.cognitive.microsoft.com/speechtotext/transcriptions:transcribe?api-version=2025-10-15", headers=api.auth(HEAD, az[0]),
                             files={"audio": ("a.wav", b, "audio/wav"), "definition": (None, json.dumps(d), "application/json")})
         if r.status_code != 200:
             raise RuntimeError(f"Azure, распознавание: {r.status_code} {r.text[:200]}")
@@ -41,7 +42,7 @@ async def speak(http, text: str, model: str, voice: str):
     az = azure() if model.startswith("microsoft/") else None
     if az:
         loc = voice[:5]
-        q = dict(url=f"https://{az[1]}.tts.speech.microsoft.com/cognitiveservices/v1", headers={"Ocp-Apim-Subscription-Key": az[0], "Content-Type": "application/ssml+xml", "X-Microsoft-OutputFormat": "raw-24khz-16bit-mono-pcm", "User-Agent": "lang-tutor"},
+        q = dict(url=f"https://{az[1]}.tts.speech.microsoft.com/cognitiveservices/v1", headers=api.auth(HEAD, az[0]) | {"Content-Type": "application/ssml+xml", "X-Microsoft-OutputFormat": "raw-24khz-16bit-mono-pcm", "User-Agent": "lang-tutor"},
                  content=f'<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="{loc}"><voice name="{voice}">{escape(text)}</voice></speak>'.encode())
     else:
         q = dict(url=api.URL + "/audio/speech", headers=api.headers(), json={"model": model, "voice": voice, "input": text, "response_format": "pcm"})
@@ -63,7 +64,7 @@ async def azure_score(http, wav, text: str, code: str) -> dict:
         raise RuntimeError("Нет ключа Azure" if not az else "Azure не оценивает произношение на этом языке")
     p = base64.b64encode(json.dumps({"ReferenceText": text, "GradingSystem": "HundredMark", "Granularity": "Phoneme", "Dimension": "Comprehensive"}).encode()).decode()
     r = await http.post(f"https://{az[1]}.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1", params={"language": LOCALE[code], "format": "detailed"},
-                        headers={"Ocp-Apim-Subscription-Key": az[0], "Content-Type": "audio/wav; codecs=audio/pcm; samplerate=16000", "Accept": "application/json", "Pronunciation-Assessment": p}, content=audio.wav_bytes(wav))
+                        headers=api.auth(HEAD, az[0]) | {"Content-Type": "audio/wav; codecs=audio/pcm; samplerate=16000", "Accept": "application/json", "Pronunciation-Assessment": p}, content=audio.wav_bytes(wav))
     if r.status_code != 200:
         raise RuntimeError(f"Azure, произношение: {r.status_code} {r.text[:200]}")
     return r.json()

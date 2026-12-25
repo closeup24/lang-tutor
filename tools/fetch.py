@@ -1,17 +1,28 @@
-"""Скачивает то, чего нет в Git: модель слуха, речь носителей (FLEURS), библиотеки страницы. Готовое не трогает."""
-import io, json, re, tarfile, urllib.request
+"""Скачивает то, чего нет в Git. Готовое не трогает.
+
+python tools/fetch.py           — для работы и проверок, 2,8 ГБ: модель слуха, обученные слои, экзаменационные записи, словари, немного речи носителей, библиотеки страницы
+python tools/fetch.py --train   — ещё 4 ГБ речи носителей, чтобы обучать слои заново
+"""
+import hashlib, json, re, sys, tarfile, urllib.request, zipfile
 from pathlib import Path
 R = Path(__file__).resolve().parent.parent; HF = "https://huggingface.co"
+KIT = "https://github.com/closeup24/lang-tutor/releases/download/kit-v1/kit-v1.zip", "65a3ca26ba4b50fbd71830b990a1202aa83352494b79ab065ba52375b8a18ef5"      # обученные слои и записи экзамена
 def get(u, p):
     p = R / p
     if not p.exists(): p.parent.mkdir(parents=True, exist_ok=True); print(p.relative_to(R), flush=True); t = p.with_suffix(p.suffix + ".part"); urllib.request.urlretrieve(u, t); t.replace(p)
     return p
+def kit():
+    if (R / "models/ru_head.pt").exists() and (R / "models/cs_head.pt").exists(): return
+    z = get(KIT[0], "out/kit.zip")
+    if hashlib.sha256(z.read_bytes()).hexdigest() != KIT[1]: z.unlink(); raise SystemExit("Комплект повреждён: контрольная сумма не сошлась")
+    zipfile.ZipFile(z).extractall(R); z.unlink()
 if __name__ == "__main__":
+    kit()
     M = "changelinglab/PhoneticXeus"
     for x in json.load(urllib.request.urlopen(f"{HF}/api/models/{M}/tree/main?recursive=true")):
         if x["type"] == "file" and re.search(r"^(pxeus/.*|ipa_vocab\.json|model\.safetensors|config\.json)$", x["path"]): get(f"{HF}/{M}/resolve/main/{x['path']}", f"models/pxeus_gpu/{x['path']}")
     for c, d in (("cs", "cs_cz"), ("ru", "ru_ru")):
-        for s in ("dev", "train"):
+        for s in ("dev", "train") if "--train" in sys.argv else ("dev",):
             D = f"{HF}/datasets/google/fleurs/resolve/main/data/{d}"; get(f"{D}/{s}.tsv", f"data/fleurs_{c}/{s}.tsv")
             if not (R / f"data/fleurs_{c}/{s}").exists(): a = get(f"{D}/audio/{s}.tar.gz", f"data/fleurs_{c}/{s}.tar.gz"); tarfile.open(a).extractall(R / f"data/fleurs_{c}", filter="data"); a.unlink()
     for c, n in (("cs", "czech"), ("ru", "russian")):                     # словарь известных слов

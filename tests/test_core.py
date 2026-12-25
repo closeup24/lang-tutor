@@ -62,6 +62,11 @@ def test_spare_model_answers_when_first_fails(fault, monkeypatch):
     assert asyncio.run(go()) == "Привет" and asked == ["main", "spare"]
 
 
+def test_network_key_is_not_sent(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "network"); assert "Authorization" not in api.headers()
+    monkeypatch.setenv("OPENROUTER_API_KEY", "abc"); assert api.headers()["Authorization"] == "Bearer abc"
+
+
 def test_guess_is_checked_by_rules():
     f = lambda a, b, c="ru": lexicon.accept(a, b, c)
     assert f("Мишка бежит домой.", "Мышка бежит домой.") == "Мышка бежит домой."

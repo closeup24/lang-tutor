@@ -1,7 +1,7 @@
 [project]
 name = "lang-tutor"
 version = "0.1.0"
-description = "Репетитор чешского: слышит не только слова, но и то, как они произнесены"
+description = "Репетитор произношения: слышит не только слова, но и то, как они сказаны"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "numpy",
@@ -29,12 +29,18 @@ dependencies = [
 package = false
 
 [tool.uv.sources]
-torch = { index = "pytorch-cu132" }
-torchaudio = { index = "pytorch-cu132" }
+# на Windows — видеокарта, на Linux — процессор (облако). Серверу с видеокартой на Linux понадобится cu132
+torch = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32'" }, { index = "pytorch-cpu", marker = "sys_platform != 'win32'" }]
+torchaudio = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32'" }, { index = "pytorch-cpu", marker = "sys_platform != 'win32'" }]
 
 [[tool.uv.index]]
 name = "pytorch-cu132"
 url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [dependency-groups]

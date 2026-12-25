@@ -31,8 +31,15 @@ def key() -> str:
     raise RuntimeError("Нет OPENROUTER_API_KEY в lang-tutor/.env")
 
 
+NETWORK = "network"                                  # вместо ключа: его добавит сама сеть (облачная сессия, Network secrets), заголовок не шлём
+
+
+def auth(name: str, value: str) -> dict:
+    return {} if value.endswith(NETWORK) else {name: value}
+
+
 def headers():
-    return {"Authorization": "Bearer " + key(), "Content-Type": "application/json"}
+    return auth("Authorization", "Bearer " + key()) | {"Content-Type": "application/json"}
 
 
 def count(usage: dict | None):
