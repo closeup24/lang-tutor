@@ -1,0 +1,158 @@
+"""Главная функция проекта: запись + текст → что с каждым звуком, ударением, словом и фразой.
+
+Источники: слух с настройкой на язык (какой звук, долгота, ударение), свой разметчик (границы), Praat (тон).
+"""
+import json
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from . import MODELS, lang, recognizers as R, score as S
+from .aligner import Aligner
+
+limits_file = lambda code: MODELS / f"{code}_limits.json"
+OFF = -99.0
+
+
+@dataclass
+class Phone:
+    want: str
+    heard: str
+    verdict: str = "ok"  # ok | maybe | error
+    kind: str = ""       # sound | length | missing
+    score: float = 0.0   # насколько услышанное вероятнее ожидаемого (логарифм)
+    start: float = 0.0
+    end: float = 0.0
+
+
+@dataclass
+class Word:
+    text: str
+    phones: list = field(default_factory=list)
+    stress: dict | None = None  # только при ошибке: {want, heard — номера слогов, verdict, score}
+
+    @property
+    def verdict(self):
+        v = [p.verdict for p in self.phones] + ([self.stress["verdict"]] if self.stress else [])
+        return "error" if "error" in v else "maybe" if "maybe" in v else "ok"
+
+
+class Assessor:
+    def __init__(self, code: str):
+        self.L = lang(code)
+        self.al = Aligner.load(code)
+        self.names = self.L.PHONES + ["∅"]
+        self.at = {p: i for i, p in enumerate(self.names)} | {p: self.L.PHONES.index(q) for p, q in self.L.FOLD.items()}
+        f = limits_file(code)
+        self.lim = json.load(open(f)) if f.exists() else None
+
+    def evidence(self, wav, words, layers=None) -> dict:
+        """Всё, что слух думает об этой записи при таком ожидаемом тексте. words — [[звуки] по словам]."""
+        seq = [p for ps in words for p in ps]
+        ids = [self.at[p] + 1 for p in seq]
+        f = R.pxeus().layers(wav) if layers is None else layers
+        lp = R.hear(f, self.L.CODE)
+        sp = S.align(lp, ids)
+        second = {}                                   # звуки, о которых спрашиваем исходную модель
+        if at := [k for k, p in enumerate(seq) if p in self.L.ASK]:
+            raw = R.pxeus().raw(f)
+            for k in at:
+                a, b = sp[k - 1][1] - 1 if k else 0, sp[k + 1][0] + 1 if k + 1 < len(sp) else len(lp)
+                second[k] = R.pxeus().ask(raw, max(0, min(a, sp[k][0] - 1)), max(b, sp[k][1] + 1), *self.L.ASK[seq[k]][1:])
+        al = [q for w in self.al(wav, words) for q in w]
+        return dict(second=second, seq=seq, ids=ids, lp=lp, sp=sp, m=S.margins(lp, ids, sp), al=al, dur=np.array([b - a for a, b in al]), fin=[j == len(ps) - 1 for ps in words for j in range(len(ps))])
+
+    def masked(self, e, k, words, w, i) -> np.ndarray:
+        """Замены звука k, за которые можно ругать: законные варианты вычеркнуты."""
+        m = e["m"][k].copy()
+        for q in self.L.allowed(words, w, i):
+            m[self.at[q]] = OFF
+        return m
+
+    def length_features(self, e, i):
+        """Признаки долготы: мнение слуха, длительность к темпу вокруг, длительность в мс, конец слова, какой гласный."""
+        p = e["seq"][i]; s = p if p in self.L.SHORT else self.L.PAIR[p]; l = self.L.PAIR[s]
+        ld = np.log(np.maximum(e["dur"], .02)); m = e["m"][i]
+        return [float(np.clip(m[self.at[l]] - m[self.at[s]], -12, 12)), ld[i] - np.mean(ld[max(0, i - 8):i + 9]), ld[i], float(e["fin"][i]), *(float(s == x) for x in self.L.SHORT)]
+
+    def stress_scores(self, e, variants) -> list[dict[int, float]]:
+        """Для каждого слова: насколько ударение на другом слоге вероятнее верного, {номер слога: логарифм}."""
+        tasks, who, k = [], [], 0
+        out = [{} for _ in variants]
+        for n, d in enumerate(variants):
+            if len(d) > 1:
+                tasks.append((k, k + len(d[0]) - 1, [[self.at[p] + 1 for p in ps] for ps in d.values()])); who.append((n, list(d)))
+            k += len(d[0])
+        if tasks:
+            for (n, ks), ll in zip(who, S.rescore(e["lp"], e["ids"], e["sp"], tasks)):
+                out[n] = {q: float(x - ll[0]) for q, x in zip(ks[1:], ll[1:])}
+        return out
+
+    def __call__(self, wav, text, melody=True, layers=None) -> dict:
+        L, th = self.L, self.lim["th"]
+        var = L.variants(text) if L.STRESS else None
+        pw = L.phonemize(text); yo = L.yo(text) if L.STRESS else [False] * len(pw)
+        keep = [i for i, (_, ps) in enumerate(pw) if ps]
+        pw, var, yo = [pw[i] for i in keep], [var[i] for i in keep] if var else None, [yo[i] for i in keep]
+        words = [ps for _, ps in pw]
+        if not words or len(wav) < 1600:
+            return dict(words=[], score=0)
+        wav = np.asarray(wav, np.float32)
+        e, out, k = self.evidence(wav, words, layers), [], 0
+        stress = self.stress_scores(e, var) if var else [{}] * len(words)
+        for n, (w, ps) in enumerate(pw):
+            W = Word(w)
+            if stress[n]:
+                h, s = max(stress[n].items(), key=lambda x: x[1])
+                if s > th["stress"]:
+                    v = [i for i, p in enumerate(ps) if p in L.VOWELS]
+                    want = next(j for j, i in enumerate(v) if ps[i].startswith("ˈ")) + 1
+                    W.stress = dict(want=want, heard=h, verdict="error" if s > th["stress_err"] else "maybe", score=round(s, 2))
+            for i, p in enumerate(ps):
+                m = self.masked(e, k, words, n, i)
+                if yo[n] and p in ("ˈo", "ˈɛ"):
+                    m[self.at["ˈo"]] = m[self.at["ˈɛ"]] = OFF   # все и всё
+                gone, m[-1] = float(m[-1]), OFF
+                b = int(m.argmax()); s = float(m[b]); q = e["second"].get(k, 0)
+                ph = Phone(p, p, score=round(s, 2), start=round(e["al"][k][0], 3), end=round(e["al"][k][1], 3))
+                if W.stress and p in L.VOWELS:
+                    pass                              # гласный другой, потому что ударение не там: это уже сказано
+                elif q > 2:
+                    ph.heard, ph.verdict, ph.kind, ph.score = L.ASK[p][0], "error" if q > 4 else "maybe", "sound", round(q, 2)
+                elif s > th["warn"]:
+                    ph.heard, ph.verdict, ph.kind = self.names[b], "error" if s > th["err"] else "maybe", "sound"
+                elif gone > th["skip"]:              # «звук пропал»: носители так делают чаще, порог строже
+                    ph.heard, ph.verdict, ph.kind, ph.score = "∅", "error" if gone > th["skip_err"] else "maybe", "missing", round(gone, 2)
+                if p in L.PAIR and ph.verdict != "error":
+                    f = (np.array(self.length_features(e, k)) - self.lim["mean"]) / self.lim["std"]
+                    long = p in L.LONG
+                    z = float(np.r_[f, 1] @ np.array(self.lim["w"])) * (1 if long else -1)  # >0 — длина такая, как надо
+                    t = self.lim["long" if long else "short"]
+                    if z < t[1] or z < t[0] and (long or ph.end - ph.start >= .05):  # сомнение снимаем, если звук и правда короткий
+                        ph.heard, ph.verdict, ph.kind, ph.score = L.PAIR[p], "error" if z < t[1] else "maybe", "length", round(-z, 2)
+                W.phones.append(ph); k += 1
+            out.append(W)
+        bad = sum({"error": 1, "maybe": .4}.get(v, 0) for w in out for v in [p.verdict for p in w.phones] + [w.stress["verdict"] if w.stress else ""])
+        return dict(words=[dict(text=w.text, verdict=w.verdict, stress=w.stress, phones=[vars(p) for p in w.phones]) for w in out],
+                    score=round(100 * max(0, 1 - 2.2 * bad / sum(len(w.phones) for w in out))), **(prosody(wav, out, L.VOWELS) if melody else {}), heard=self.blind(e["lp"]))
+
+    def blind(self, lp) -> str:
+        ids = lp.argmax(-1)
+        return " ".join(self.names[i - 1] for i, q in zip(ids, np.r_[-1, ids[:-1]]) if i and i != q)
+
+
+def prosody(wav, words, vowels) -> dict:
+    """Темп, паузы и движение тона."""
+    import parselmouth
+    pit = parselmouth.Sound(wav.astype(np.float64), 16000).to_pitch_ac(time_step=.01, pitch_floor=65, pitch_ceiling=450)
+    f0, tf = pit.selected_array["frequency"], pit.xs()
+    vo = f0[f0 > 0]
+    ph = [p for w in words for p in w.phones if p.end > p.start]
+    if not ph:
+        return {}
+    gaps = [round(b.phones[0].start - a.phones[-1].end, 2) for a, b in zip(words, words[1:])]
+    speech = ph[-1].end - ph[0].start - sum(g for g in gaps if g > .15)
+    last = f0[(tf > ph[-1].end - .45) & (tf < ph[-1].end + .05)]; last = last[last > 0]
+    return dict(rate=round(sum(p.want in vowels for p in ph) / max(speech, .2), 1), pauses=[dict(after=words[i].text, sec=g) for i, g in enumerate(gaps) if g > .3],
+                pitch_range=round(float(12 * np.log2(np.quantile(vo, .95) / np.quantile(vo, .05))), 1) if len(vo) > 5 else 0,
+                ending="вверх" if len(last) > 8 and 12 * np.log2(np.mean(last[-5:]) / np.mean(last[:5])) > 1.5 else "вниз или ровно")

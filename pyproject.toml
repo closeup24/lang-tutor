@@ -1,0 +1,41 @@
+[project]
+name = "lang-tutor"
+version = "0.1.0"
+description = "Репетитор чешского: слышит не только слова, но и то, как они произнесены"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "numpy",
+  "soundfile",
+  "soxr",
+  "httpx",
+  "aiohttp",
+  "torch",
+  "torchaudio",
+  "safetensors",
+  "kaldi-native-fbank",
+  "typeguard",
+  "pyyaml",
+  "tqdm",
+  "huggingface-hub",
+  "packaging",
+  "espeakng-loader",
+  "phonemizer-fork",
+  "praat-parselmouth",
+  "silero-stress>=1.5",
+  "num2words>=0.5.14",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu132" }
+torchaudio = { index = "pytorch-cu132" }
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[dependency-groups]
+dev = ["pytest"]

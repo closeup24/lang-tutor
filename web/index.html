@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Репетитор произношения</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<header>
+  <h1>Репетитор</h1>
+  <div id="langs" class="seg" role="radiogroup" aria-label="Язык"></div>
+  <nav role="tablist">
+    <button role="tab" data-tab="talk" aria-selected="true">Разговор</button>
+    <button role="tab" data-tab="phrase" aria-selected="false">Фраза</button>
+    <button role="tab" data-tab="how" aria-selected="false">Как работает</button>
+    <button role="tab" data-tab="quality" aria-selected="false">Качество</button>
+  </nav>
+  <span id="spent" title="Потрачено на облако с запуска сервера"></span>
+</header>
+
+<main id="talk">
+  <div class="row">
+    <button id="call" class="main">Начать разговор</button>
+    <span id="state" class="state" role="status">выключен</span>
+    <span id="meter" aria-hidden="true"><i></i></span>
+  </div>
+  <details><summary>Настройки</summary>
+    <div class="grid">
+      <label>Ошибки<select id="strict"><option value="0">поправлять по ходу беседы<option value="1">останавливать и просить повторить</select></label>
+      <label>Голос<select id="voice"></select></label>
+      <label>Собеседник<select id="model"></select></label>
+      <label id="lvl">Уровень<select id="level"><option>A1<option selected>A2<option>B1<option>B2</select></label>
+      <label>Пауза до ответа, с<input id="pause" type="number" min="0.4" max="3" step="0.1" value="0.8"></label>
+    </div>
+  </details>
+  <div id="log" aria-live="polite"></div>
+</main>
+
+<main id="phrase" hidden>
+  <div class="row">
+    <input id="text" aria-label="Фраза для чтения" spellcheck="false">
+    <button id="next" title="Другая фраза">Другая</button>
+  </div>
+  <div class="row">
+    <button id="rec" class="main">Записать</button>
+    <button id="sample">Образец</button>
+    <label class="file">Файл<input id="file" type="file" accept="audio/*" hidden></label>
+    <select id="demo" aria-label="Готовый пример с ошибкой"></select>
+  </div>
+  <p id="pstat" class="stat" role="status"></p>
+  <section id="result" hidden></section>
+</main>
+
+<main id="how" hidden></main>
+<main id="quality" hidden></main>
+<script src="/vendor/ort.wasm.min.js"></script>
+<script src="/vendor/bundle.min.js"></script>
+<script src="/pages.js"></script>
+<script src="/app.js"></script>
+</html>

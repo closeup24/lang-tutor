@@ -1,0 +1,9 @@
+# Только на ПК: ключ, модели (качает tools/fetch_models), записи голоса и итоги прогонов
+.env
+/models/
+/data/
+/out/
+.venv/
+/web/vendor/
+__pycache__/
+.pytest_cache/
