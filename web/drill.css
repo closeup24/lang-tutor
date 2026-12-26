@@ -1,0 +1,146 @@
+/* Звуки, литеры и тренировка. Краски, кнопки и окна — в style.css; здесь только своё, с приставкой dr-. */
+.dr-wait{padding:calc(var(--top) + 30dvh) var(--pad) 20px;text-align:center}
+.dr-in{width:100%;max-width:620px;margin:0 auto}
+.dr-two{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+
+/* ---------- литера ---------- */
+.dr-coin{overflow:visible}
+.dr-coin .fill{fill:var(--in);transform:translateY(var(--y));transition:transform .9s cubic-bezier(.3,1.3,.5,1),fill .5s}
+.dr-coin .aim{opacity:.6}
+.dr-coin.none{--face:#fff9e5;--edge:#eadfc6;--rim:#8792a5;--text:#58657b}
+.dr-coin.none .shine,.dr-coin.none .fill,.dr-coin.quiz.none .aim{display:none}
+.dr-coin.none .face{fill:var(--face)}
+.dr-coin.none .edge{fill:var(--edge)}
+.dr-coin.none :is(.face,.edge,.rim,.aim){stroke:var(--rim)}
+.dr-coin.none text{fill:var(--text)}
+@media(prefers-color-scheme:dark){
+  .dr-coin{stroke:#0a1120}
+  .dr-coin.none{--face:#26344d;--edge:#17223a;--rim:#8596b5;--text:#d5deec}
+}
+
+/* ---------- раздел «Звуки» ---------- */
+.dr-today{padding:calc(var(--top) + 8px) var(--pad) 26px}
+.dr-lang{display:flex;margin-bottom:8px}
+.dr-today h1{font-size:clamp(31px,8.6vw,42px)}
+.dr-today .dr-two{grid-template-columns:1.42fr 1fr}
+.dr-today .dr-two>*{white-space:nowrap}
+.dr-first{display:flex;align-items:center;gap:20px;margin:18px 0 22px}
+.dr-first strong{font-size:clamp(29px,8.4vw,40px);font-weight:740;letter-spacing:-.03em}
+.dr-first span{font-size:18px}
+.dr-first small{color:var(--ink);margin-top:5px}
+.dr-all{padding:4px var(--pad) 10px;max-width:calc(620px + 2 * var(--pad))}
+.dr-all h2{margin:22px 0 13px}
+.dr-board{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:16px 6px}
+.dr-tile{flex-direction:column;gap:7px;font-size:16px;font-weight:560;border-radius:18px;padding:5px 0;min-width:0;text-align:center}
+.dr-tile:active .dr-coin{transform:translateY(3px)}
+@media(hover:hover){.dr-tile:hover{background:var(--quiet)}}
+
+/* ---------- тренировка: цветное поле говорит, что происходит ---------- */
+#drill{display:flex;flex-direction:column;min-height:100dvh}
+.dr-field{flex:1;display:flex;flex-direction:column;align-items:center;padding:calc(var(--top) + 7px) var(--pad) clamp(14px,3dvh,30px);text-align:center;transition:background-color .35s;overflow:clip}
+.dr-top{width:100%;max-width:570px;display:flex;align-items:center;justify-content:space-between}
+.dr-back{margin-left:-8px;padding:0 10px 0 6px}
+.dr-dots{display:flex;gap:7px}
+.dr-dots i{width:9px;height:9px;border-radius:50%;border:2px solid currentColor}
+.dr-dots .on{background:currentColor}
+.dr-hands{font-size:15px;font-weight:530;gap:10px}
+.dr-switch{width:43px;height:26px;border:2px solid currentColor;border-radius:18px;padding:3px}
+.dr-switch:before{content:"";display:block;width:16px;height:16px;border-radius:50%;background:var(--ink);transition:transform .2s}
+[aria-checked=true] .dr-switch{background:var(--ink)}
+[aria-checked=true] .dr-switch:before{transform:translateX(17px);background:var(--field)}
+.dr-stage{flex:1;display:flex;align-items:center;justify-content:center;gap:clamp(12px,5vw,30px);width:100%;min-height:clamp(120px,25dvh,250px)}
+.dr-hero{position:relative;flex:none}
+.dr-hero .hero{display:block;width:auto;height:clamp(116px,27dvh,250px)}
+.hero .wave{animation:dr-wave 3.4s linear infinite}
+.dr-field h1{margin-top:clamp(6px,1.6dvh,16px);line-height:1.08}
+.dr-goal{gap:12px;font-size:clamp(30px,8.6vw,42px);font-weight:720;letter-spacing:-.03em;line-height:1.16;margin-top:clamp(4px,1.2dvh,14px);padding:2px 8px}
+.dr-goal.long{font-size:clamp(23px,6.3vw,30px)}
+.dr-goal em{text-decoration:underline;text-decoration-thickness:.09em;text-underline-offset:.16em;text-decoration-skip-ink:none}
+.dr-goal.empty{visibility:hidden}
+.dr-count{font-size:16px;font-variant-numeric:tabular-nums}
+.dr-tr{font-size:17px;min-height:1.4em}
+.dr-bars{display:flex;gap:6px;align-items:center;height:84px;opacity:0;transition:opacity .3s}
+.dr-bars i{width:6px;border-radius:4px;background:var(--ink);height:calc(18px + 13px * var(--i));transform:scaleY(.3)}
+.dr-stage .dr-bars:last-child{flex-direction:row-reverse}
+[data-phase=sample] .dr-bars,[data-phase=you] .dr-bars,[data-phase=think] .dr-bars,[data-sound] .dr-bars{opacity:1}
+[data-phase=sample] .dr-bars i,[data-sound] .dr-bars i{animation:band .7s ease-in-out infinite;animation-delay:calc(var(--i) * -.17s)}
+[data-phase=you] .dr-bars i{transform:scaleY(calc(.16 + var(--lvl) * 1.1));transition:transform .09s}
+[data-phase=think] .dr-bars i{height:8px;width:8px;transform:none;animation:flow 1.1s infinite;animation-delay:calc(var(--i) * .13s)}
+[data-phase=yes] .hero,[data-phase=right] .hero{animation:dr-hop .6s ease-out}
+.dr-stars svg{position:absolute;width:34px;transform:scale(0)}
+.dr-stars .s1{left:-52px;top:18%}.dr-stars .s2{right:-56px;top:4%;width:46px}.dr-stars .s3{right:-44px;bottom:16%;width:25px}.dr-stars .s4{left:-42px;bottom:22%;width:24px}
+[data-phase=yes] .dr-stars svg,[data-phase=done] .dr-stars svg{transform:none;transition:transform .45s cubic-bezier(.3,1.7,.5,1) .15s}
+@keyframes dr-wave{to{transform:translateX(28px)}}
+@keyframes dr-hop{35%{transform:translateY(-11px) scale(1.05)}70%{transform:translateY(0) scale(.98)}}
+
+/* ---------- подсказка, сравнение, попытки, кнопки ---------- */
+.dr-body{width:100%;max-width:600px;min-height:306px;margin:0 auto;padding:16px var(--pad) calc(18px + var(--bottom));display:flex;flex-direction:column;gap:14px}
+.dr-help{flex:1;display:flex;flex-direction:column;justify-content:center;gap:14px}
+.dr-tip{width:100%;gap:14px;text-align:left;justify-content:flex-start}
+.dr-tip .mouth{width:108px;background:#fff0d2;border-radius:20px}
+.dr-tip strong{font-size:19px;letter-spacing:-.015em}
+.dr-tip small{font-size:16px}
+.dr-tip>svg:last-child{margin-left:auto}
+.dr-mouth{padding:0;overflow:hidden}
+.dr-mouth .mouth{width:min(100%,290px);overflow:visible}
+.mouth .shake{animation:dr-shake .16s linear infinite alternate}
+@keyframes dr-shake{from{transform:translateY(-1.3px)}to{transform:translateY(1.3px)}}
+.dr-hear{min-height:54px;border-radius:18px;background:var(--quiet);font-size:17px}
+.dr-two>:only-child{grid-column:1/-1}
+.dr-hear:last-child:not(:only-child){background:var(--good);color:var(--ok)}
+[data-on=was] .was,[data-on=mine] .mine,[data-on=model] .model,[data-on=a] [data-k=a],[data-on=b] [data-k=b]{outline:3px solid currentColor;outline-offset:-3px}
+.dr-steps{list-style:none;display:flex;gap:clamp(9px,3.4vw,18px);justify-content:center}
+.dr-steps li{flex:none;white-space:nowrap;display:flex;align-items:center;gap:6px;font-size:16px;font-variant-numeric:tabular-nums}
+.dr-line{text-align:center;font-size:18px}
+.dr-help .dim{text-align:center}
+.dr-acts{display:grid;grid-auto-columns:1fr;grid-auto-flow:column;gap:10px}
+.dr-acts>*{min-height:58px;padding-inline:8px;white-space:nowrap}
+.dr-acts .soft{background:var(--quiet)}
+.dr-acts .soft[aria-pressed=true]{background:var(--mint)}
+.dr-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dr-pair button{flex-direction:column;gap:5px;min-height:112px;border-radius:22px;background:var(--quiet)}
+.dr-pair strong{font-size:clamp(25px,7.4vw,33px);letter-spacing:-.03em}
+.dr-pair .correct{background:var(--good)}
+.dr-pair .error{background:var(--sky)}
+.dr-pair .correct,.dr-pair .error{color:var(--ink)}
+.dr-pair .error small{color:var(--ink)}
+
+@media(max-width:359px){
+  .dr-acts>*{font-size:16px;gap:6px}
+  .dr-first{gap:14px}
+  .dr-first .dr-coin{width:100px;height:108px}
+  .dr-today .primary,.dr-today .outline{font-size:16px;padding-inline:8px}
+  .dr-tip .mouth{width:88px}
+  .dr-steps li:nth-last-child(n+5){display:none}
+}
+@media(max-height:710px) and (max-width:859px){
+  .dr-field h1{font-size:32px}
+  .dr-hero .hero{height:20dvh}
+  .dr-goal{font-size:27px;min-height:44px}.dr-goal.long{font-size:21px}
+  .dr-tr{font-size:15px}
+  .dr-body{min-height:246px;padding-block:10px calc(12px + var(--bottom));gap:10px}
+  .dr-help{gap:9px}
+  .dr-tip .mouth{width:88px}.dr-tip strong{font-size:17px}.dr-tip small{font-size:15px}
+  .dr-hear{min-height:46px}.dr-acts>*{min-height:50px}
+}
+@media(min-width:860px){
+  .dr-today{padding:46px var(--pad)}
+  .dr-lang{display:none}
+  .dr-in{max-width:980px}
+  .dr-today .dr-in{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:50px}
+  .dr-today h1{grid-column:1/-1}
+  .dr-first{margin:22px 0 0;gap:30px}
+  .dr-first .dr-coin{width:150px;height:162px}
+  .dr-today .dr-two{grid-template-columns:none;min-width:250px}
+  .dr-board{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:22px 10px}
+  .dr-all{padding-block:16px 40px;max-width:calc(980px + 2 * var(--pad))}
+  #drill{display:grid;grid-template-columns:1.1fr 1fr}
+  .dr-field{padding:22px 40px 9dvh}
+  .dr-stage{flex:0 1 44dvh}
+  .dr-top{margin-bottom:auto}
+  .dr-tr{margin-bottom:auto;font-size:20px}
+  .dr-goal{font-size:46px}.dr-goal.long{font-size:34px}
+  .dr-body{align-self:center;padding:30px 50px;gap:28px;min-height:420px}
+  .dr-help{gap:26px}
+  .dr-tip .mouth{width:150px}.dr-tip strong{font-size:23px}.dr-hero .hero{height:32dvh}.dr-tip small{font-size:18px}
+}

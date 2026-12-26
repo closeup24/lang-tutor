@@ -8,17 +8,64 @@
  "scope": "./",
  "display": "standalone",
  "orientation": "portrait",
- "background_color": "#eef3ef",
- "theme_color": "#eef3ef",
- "categories": ["education"],
+ "background_color": "#ffda65",
+ "theme_color": "#fffefa",
+ "categories": [
+  "education"
+ ],
  "shortcuts": [
-  {"name": "Повторить слова", "url": "./#words", "icons": [{"src": "icon-192.png", "sizes": "192x192"}]},
-  {"name": "Успехи", "url": "./#progress", "icons": [{"src": "icon-192.png", "sizes": "192x192"}]}
+  {
+   "name": "Потренировать звук",
+   "url": "./#sounds",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  },
+  {
+   "name": "Повторить слова",
+   "url": "./#words",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  },
+  {
+   "name": "Успехи",
+   "url": "./#progress",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  }
  ],
  "icons": [
-  {"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"},
-  {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
-  {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"},
-  {"src": "icon-mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  {
+   "src": "icon.svg",
+   "sizes": "any",
+   "type": "image/svg+xml"
+  },
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-mask.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
  ]
 }

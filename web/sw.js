@@ -1,10 +1,46 @@
 "use strict";
-/* Установка на телефон и открытие без сети: страница — сперва из сети, тяжёлое из vendor/ — из запаса. Ответы сервера (api/) не храним: там личное. */
-const NAME = "tutor-1";
-self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(caches.open(NAME).then(c => c.addAll(["./", "style.css", "core.js", "models.js", "talk.js", "words.js", "progress.js", "inside.js", "me.js", "icon.svg"]))); });
-self.addEventListener("activate", e => e.waitUntil(caches.keys().then(z => Promise.all(z.filter(k => k !== NAME).map(k => caches.delete(k)))).then(() => clients.claim())));
+/* Без сети показываем оболочку. После выпуска новой версии берём свежие файлы с сервера, а не из HTTP-кэша. */
+const NAME = "tutor-3";
+const ASSETS = [
+  "./", "style.css", "drill.css", "pages.css", "core.js", "art.js", "models.js", "talk.js", "mouth.js", "drill.js",
+  "words.js", "progress.js", "more.js", "inside.js", "me.js", "manifest.webmanifest",
+  "icon.svg", "icon-192.png", "icon-512.png", "icon-mask.png",
+  "vendor/golos-text-latin.woff2", "vendor/golos-text-latin-ext.woff2", "vendor/golos-text-cyrillic.woff2"
+];
+
+self.addEventListener("install", e => e.waitUntil((async () => {
+  const c = await caches.open(NAME);
+  await Promise.all(ASSETS.map(a => fetch(a, { cache: "reload" }).then(r => r.ok && c.put(a, r)).catch(() => {})));
+  await self.skipWaiting();
+})()));
+
+self.addEventListener("activate", e => e.waitUntil(
+  caches.keys()
+    .then(keys => Promise.all(keys.filter(k => /^tutor-\d+$/.test(k) && k !== NAME).map(k => caches.delete(k))))
+    .then(() => clients.claim())
+));
+
 self.addEventListener("fetch", e => {
-  const u = new URL(e.request.url); if (e.request.method !== "GET" || u.origin !== location.origin || u.pathname.includes("/api/")) return;
-  const keep = r => { if (r.ok) { const copy = r.clone(); caches.open(NAME).then(c => c.put(e.request, copy)); } return r; };
-  e.respondWith(u.pathname.includes("/vendor/") ? caches.match(e.request).then(r => r || fetch(e.request).then(keep)) : fetch(e.request).then(keep).catch(() => caches.match(e.request, { ignoreSearch: true })));
+  const u = new URL(e.request.url);
+  if (e.request.method !== "GET" || u.origin !== location.origin || u.pathname.includes("/api/")) return;
+  e.respondWith((async () => {
+    const cache = await caches.open(NAME);
+    if (u.pathname.includes("/vendor/")) {
+      const hit = await cache.match(e.request);
+      if (hit) return hit;
+    }
+    let r;
+    try {
+      r = u.pathname.includes("/vendor/")
+        ? await fetch(e.request)
+        : await fetch(e.request.url, { cache: "no-cache", credentials: "same-origin" });
+    } catch (err) {
+      const hit = await cache.match(e.request, { ignoreSearch: true })
+        || (e.request.mode === "navigate" && await cache.match("./"));
+      if (hit) return hit;
+      throw err;
+    }
+    if (r.ok && r.status !== 206) e.waitUntil(cache.put(e.request, r.clone()).catch(() => {}));
+    return r;
+  })());
 });
