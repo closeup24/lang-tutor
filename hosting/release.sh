@@ -7,10 +7,11 @@ set -euo pipefail
 ROOT=${LT_ROOT:-/srv/lang-tutor}; export LT_DOMAIN=${LT_DOMAIN:-tutor.ouroboros.day} LT_DATA=$ROOT/data LT_MODELS=$ROOT/models
 REPO=${LT_REPO:-https://github.com/closeup24/lang-tutor.git}; BRANCH=${LT_BRANCH:-main}; SRC=$ROOT/src; dc() { docker compose -f "$SRC/hosting/compose.yaml" "$@"; }
 case ${1:-release} in
-invite) dc exec -T app python -m tutor.store invite admin; exit ;;
+invite) docker exec lang-tutor python -m tutor.store invite admin; exit ;;
 backup)
   D=$ROOT/backup/$(date +%Y%m%d-%H%M%S); mkdir -p "$D"; chmod 700 "$ROOT/backup" "$D"
-  dc exec -T app python -m tutor.store backup /data/copy.sqlite3; mv "$ROOT/data/copy.sqlite3" "$D/tutor.sqlite3"
+  # отдельным контейнером: копия нужна и тогда, когда сам сайт лежит
+  docker run --rm --network none -v "$ROOT/data:/data" "$(docker inspect -f '{{.Config.Image}}' lang-tutor)" python -m tutor.store backup /data/copy.sqlite3; mv "$ROOT/data/copy.sqlite3" "$D/tutor.sqlite3"
   # записи голоса и картинки не меняются, поэтому копии ссылаются на одни и те же файлы и места почти не занимают
   for x in voice pictures; do [ -d "$ROOT/data/$x" ] && cp -al "$ROOT/data/$x" "$D/$x"; done
   ls -1d "$ROOT"/backup/2* | head -n -14 | xargs -r rm -rf; echo "Копия: $D. Ключ шифрования $ROOT/data/secret.key в неё не входит: храни его отдельно"; exit ;;
