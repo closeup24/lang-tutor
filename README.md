@@ -188,6 +188,7 @@ node tests/drill.mjs; node tests/pages.mjs              # тренировка; 
 uv run python -m tutor.drills                           # упражнения: отмеченные буквы и правда звучат нужным звуком
 uv run python lab/drill_exam.py cs                      # тренировка: засчитывает ли верное и не пропускает ли подмену
 uv run python lab/other_word.py cs                      # тренировка: отличает ли чужое слово и тишину от неудачной попытки
+uv run tools/people.py                                  # скачать записи живых учеников (0,8 ГБ)
 uv run python lab/learners.py cs; uv run python lab/formula.py; uv run python lab/aim_learners.py   # живые ученики
 uv run python lab/exam.py ru                            # полный экзамен: текст фразы известен
 uv run python lab/natives.py ru; uv run python lab/calm.py ru    # не придирается ли к носителю и к живой речи
