@@ -184,7 +184,8 @@
 $env:PYTHONPATH='.'; $env:PYTHONIOENCODING='utf8'
 uv run pytest -q tests                                  # правила и ловля ошибок
 uv run python tests/mic.py; node tests/browser.mjs      # разговор в Chrome с поддельным микрофоном; сервер — с LT_HOME=out/test_home
-node tests/drill.mjs; node tests/pages.mjs              # тренировка; остальные страницы
+node tests/drill.mjs                                    # тренировка
+uv run python tests/seed.py; node tests/pages.mjs       # остальные страницы на выдуманных данных; и данные, и сервер — с LT_HOME=out/pages_home
 uv run python -m tutor.drills                           # упражнения: отмеченные буквы и правда звучат нужным звуком
 uv run python lab/drill_exam.py cs                      # тренировка: засчитывает ли верное и не пропускает ли подмену
 uv run python lab/other_word.py cs                      # тренировка: отличает ли чужое слово и тишину от неудачной попытки
