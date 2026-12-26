@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 sys.path.insert(0, "lab")
-from tutor import LANGS, api, assess, coach, commands, cs, lexicon, ru, speech  # noqa: E402
+from tutor import LANGS, api, assess, coach, commands, cs, lang, lexicon, ru, speech  # noqa: E402
 
 CS = {"rozhodnutí": "r o z ɦ o d n u c iː", "tři": "t r̝̊ ɪ", "řeka": "r̝ ɛ k a", "hrad": "ɦ r a t", "děkuji": "ɟ ɛ k u j ɪ", "město": "m ɲ ɛ s t o", "politika": "p o l ɪ t ɪ k a",
       "chléb": "x l ɛː p", "kde": "ɡ d ɛ", "policie": "p o l ɪ ts ɪ j ɛ", "většina": "v j ɛ tʃ ɪ n a", "banka": "b a ŋ k a", "dívka": "ɟ iː f k a", "auto": "a u t o"}
@@ -108,6 +108,12 @@ def test_second_opinion_reads_any_answer():
     assert said('```json\n{"accuracy": 70, "word": "звонит", "heard": "звОнит"}\n```') == dict(word="звонит", heard="звОнит") and said('{"accuracy": 100, "word": null}')["word"] == ""
     with pytest.raises(ValueError):
         said("Всё верно!")
+
+
+@pytest.mark.parametrize("code, text", [("ru", "Счастье, лёд и ружьё у подъезда"), ("uk", "Їжак ґаздує, дзвін і щастя під дощем"), ("cs", "Příliš žluťoučký kůň úpěl ďábelské ódy"), ("en", "Her number, water after dinner, the usual measure of a little boy"), ("es", "El niño pequeño llegó a Guadalajara con un perro y dos quesos")])
+def test_lawful_variants_are_known_sounds(code, text):
+    L = lang(code); known = {*L.PHONES, *L.FOLD, "∅"}; words = [p for _, p in L.phonemize(text)]
+    assert not {q for w, ps in enumerate(words) for i in range(len(ps)) for q in L.allowed(words, w, i)} - known
 
 
 def test_little_words_are_forgiven():
