@@ -357,4 +357,9 @@ async function start() {
 }
 addEventListener("pagehide", () => { if (Object.keys(dirty).length) navigator.sendBeacon(at("api/prefs"), JSON.stringify(dirty)); });
 addEventListener("DOMContentLoaded", start);
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
+  // поиск речи весит 6 МБ: докачиваем тихо, пока человек осматривается, — тогда первое «Начать» не ждёт сети
+  navigator.serviceWorker.ready.then(async () => { if (!navigator.connection?.saveData) for (const f of ["ort-wasm-simd-threaded.wasm", "silero_vad_v6.onnx"])
+    if (!await caches.match(VENDOR + f)) await fetch(VENDOR + f, { priority: "low" }).then(r => r.blob()); }).catch(() => {});
+}

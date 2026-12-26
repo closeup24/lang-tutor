@@ -27,6 +27,11 @@ function Invoke-Remote([string]$command) {
     & ssh @ssh $server $command
     if ($LASTEXITCODE -ne 0) { throw "ssh: код $LASTEXITCODE" }
 }
+function Send-Remote([string]$text, [string]$command) {
+    # base64 -di пропускает метку, которую старый PowerShell 5.1 приписывает к началу
+    [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text)) | & ssh @ssh $server "base64 -di | $command"
+    if ($LASTEXITCODE -ne 0) { throw 'Сервер не принял присланное.' }
+}
 
 if ($Status) { Invoke-Remote "sudo -n bash $release status"; return }
 if ($Invite) { Invoke-Remote "sudo -n bash $release invite"; return }
@@ -38,8 +43,7 @@ if ($Keys) {
     }
     if (-not $have.Count) { throw 'В .env нет ключей.' }
     Write-Host "Отправляю: $(($have.Keys | Sort-Object) -join ', ')"
-    $have | ConvertTo-Json -Compress | & ssh @ssh $server 'sudo -n docker exec -i lang-tutor python -m tutor.store keys'
-    if ($LASTEXITCODE -ne 0) { throw 'Сервер ключи не принял.' }
+    Send-Remote ($have | ConvertTo-Json -Compress) 'sudo -n docker exec -i lang-tutor python -m tutor.store keys'
     return
 }
 
@@ -48,9 +52,7 @@ $label = "lang-tutor $(Get-Date -Format 'yyyyMMdd-HHmmss')"
 Invoke-Remote "mkdir /home/ubuntu/release-lock 2>/dev/null && echo '$label' > /home/ubuntu/release-lock/owner || { echo 'Идёт другой выпуск (/home/ubuntu/release-lock):' >&2; cat /home/ubuntu/release-lock/owner >&2; exit 1; }"
 try {
     foreach ($name in 'release.sh', 'tutor.caddy') {
-        $text = [IO.File]::ReadAllText((Join-Path $PSScriptRoot $name)) -replace "`r`n", "`n"
-        [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text)) | & ssh @ssh $server "base64 -d | sudo -n install -D -m 0755 -o root -g root /dev/stdin /srv/lang-tutor/$name"
-        if ($LASTEXITCODE -ne 0) { throw "Не удалось передать $name" }
+        Send-Remote ([IO.File]::ReadAllText((Join-Path $PSScriptRoot $name)) -replace "`r`n", "`n") "sudo -n install -D -m 0755 -o root -g root /dev/stdin /srv/lang-tutor/$name"
     }
     Invoke-Remote "sudo -n bash $release && sudo -n bash $release caddy /srv/lang-tutor/tutor.caddy"
 }
