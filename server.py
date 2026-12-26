@@ -239,9 +239,11 @@ async def h_turn(req):
         s = CUT.split(les.hist[-1]["content"])[:int(q["cut"])]
         les.hist[-1]["content"] = (" ".join(s) + " …(перебит)") if s else "…(перебит)"
     res = web.StreamResponse(headers={"Content-Type": "application/x-ndjson", "Cache-Control": "no-store"}); await res.prepare(req)
-    lock = asyncio.Lock(); jobs = []; lines = asyncio.Queue()
+    lock = asyncio.Lock(); jobs = []; lines = asyncio.Queue(); bad = []      # bad — сбои, о которых узнал ученик
 
     async def send(**k):
+        if k["t"] == "error":
+            bad.append(k["text"])
         async with lock:
             await res.write((json.dumps(k, ensure_ascii=False) + "\n").encode())
 
@@ -307,7 +309,7 @@ async def h_turn(req):
             return kept or {}
         kept = {}
         les.talk, n, k = await run(store.add, fo, les.talk, dict(lang=code, mode=now["mode"], pick=now["pick"], rate=now["rate"], level=lv, heard=heard, text=text, issues=seen.get("issues", []), result=seen, set=new, said=aloud(), fix=len(fix), after=after, notes=tail,
-                                models=dict(stt=models.pick("stt", q.get("stt")), guess=models.pick("guess", q.get("guess")), talk=model, voice=me[0]), ms=tm, usd=round(cost["usd"], 6)), wav, q.get("sid", "x"))
+                                models=dict(stt=models.pick("stt", q.get("stt")), guess=models.pick("guess", q.get("guess")), talk=model, voice=me[0]), ms=tm, usd=round(cost["usd"], 6)) | (dict(errors=bad) if bad else {}) | (dict(cut=int(q["cut"])) if q.get("cut") else {}) | (dict(scene=now["scene"]) if now["mode"] == "scene" else {}), wav if heard else None, q.get("sid", "x"))
         if seen.get("words"):
             await run(store.learn, fo, drills.levels(code, seen))
         kept = dict(talk=les.talk, n=n, turn=k); return kept
@@ -404,7 +406,7 @@ async def h_turn(req):
         try:
             if said:
                 await send(t="say", text=aloud(), fix=len(fix), after=after); lines.put_nowait(None); await pl
-            await send(t="error", text=api.plain(e)); await send(t="done", ms=tm, usd=round(cost["usd"], 6), **(await record() if slot else {}))
+            await send(t="error", text=api.plain(e)); await send(t="done", ms=tm, usd=round(cost["usd"], 6), **await record())      # и без ответа: по журналу потом видно, что случилось
         except ConnectionResetError:
             if slot:
                 await record()

@@ -59,6 +59,13 @@ try {
   await go("progress/talks");
   await until("$$('#progress .talks li').length > 0", 8, "список бесед");
   ok("Беседы: список открывается", await js("$$('#progress .talks li').length > 0"));
+  for (const [finger, label] of [[true, "Отправить файл"], [false, "Скачать файл"]]) {      // на телефоне файл уходит в «Поделиться», на компьютере — в загрузки
+    await send("Emulation.setTouchEmulationEnabled", { enabled: finger, maxTouchPoints: 5 });
+    await js("window.sent=null; navigator.canShare=d=>/[.]txt$/.test(d.files[0].name); navigator.share=async d=>{sent=await d.files[0].text()}; URL.createObjectURL=f=>{f.text().then(t=>sent=t); return 'blob:x'}; HTMLAnchorElement.prototype.click=()=>{}");
+    await js("$('#progress .page-actions .chip-btn').click()"); await until("$('dialog[open] .primary')", 8, "экспорт");
+    const said = await js("$('dialog[open] .primary').textContent"); await js("$('dialog[open] .primary').click()"); await until("window.sent", 5, "файл");
+    ok(`Экспорт: «${label}», внутри беседы и тренировки`, said === label && await js("/## Беседа/.test(sent) && /## Тренировка/.test(sent) && /21 беседа, 35 реплик, 3 попытки/.test($('dialog[open]').textContent)")); await back();
+  }
   await js("$('#progress .talks button').click()");
   await until("$('dialog[open] .diary')", 8, "дневник беседы");
   ok("Журнал беседы: реплики и разбор", await js("$$('dialog .diary article').length > 0"));

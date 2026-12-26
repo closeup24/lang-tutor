@@ -2,7 +2,6 @@
 
 python -m tutor.store invite [admin|paid]   ссылка-приглашение (одноразовая, на трое суток): admin — первому человеку на сайте, paid — человек работает на ключах хозяина
 python -m tutor.store keys              ключи хозяина сайта, JSON на вводе; хозяин ещё не зашёл — подождут его (зовёт hosting/deploy.ps1 -Keys)
-python -m tutor.store export            все беседы одним текстом для разбора агентом: out/journal.md
 python -m tutor.store backup <файл>     согласованная копия базы (записи голоса копируй папкой data/voice)
 """
 import base64
@@ -20,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import DATA, LANGS, NATIVE, OUT, audio
+from . import DATA, LANGS, NATIVE, audio
 
 HOME = Path(os.environ.get("LT_HOME") or DATA)
 SITE = os.environ.get("LT_SITE") == "1"               # сайт: вход по паролю, у каждого свои ключи. Без этого — один хозяин на своём компьютере
@@ -465,7 +464,7 @@ def slips(f: dict, days: int = 7) -> list[dict]:
     return [i | dict(at=x["at"]) for x in q("select at, json_extract(data,'$.issues') z from turn where folder=? and at>? and score is not null order by at desc limit 200", f["id"], int(time.time()) - days * DAY) for i in json.loads(x["z"] or "[]")]
 
 
-# ---------- прежний журнал и выгрузка ----------
+# ---------- журнал первой версии ----------
 def adopt(old: Path = DATA / "journal"):
     """Журнал первой версии (папки с turns.jsonl) переезжает в базу; сами папки остаются на месте."""
     if SITE or not old.exists() or prefs("user", owner()["id"]).get("adopted"):
@@ -486,24 +485,6 @@ def adopt(old: Path = DATA / "journal"):
     prefs("user", 1, dict(adopted=1)); return n
 
 
-def text(f: dict, talk: str) -> str:
-    """Беседа для чтения агентом: что сказано, что понято, что помечено и чем недоволен ученик."""
-    out = [f"## {talk} ({f['native']} → {f['target']})", ""]
-    for t in read(f, talk):
-        if t.get("heard"):
-            out.append(f"**{t['n']}. Ученик** ({t['mode']}, придирчивость {t['pick']}): {t['heard']}")
-            if t["text"] != t["heard"]:
-                out.append(f"- догадка: {t['text']}")
-            out += [f"- {'ошибка' if i['red'] else 'возможно'} (серьёзность {i.get('bad', '?')}): {i['word']} — {i['text']}" for i in t.get("issues", [])]
-        if t.get("set"):
-            out.append(f"- просьба выполнена: {t['set']}")
-        said, a, n = t["said"], t.get("after", 0), t.get("fix", 0)      # поправка — в скобках
-        out.append(f"**Репетитор** ({t['models']['talk'].split('/')[-1]}): " + (said[:a] + f"[{said[a:a + n].strip()}] " if n else "") + said[a + n if n else 0:].strip())
-        out += [f"- !! {m['mark']}" + (f": {m['word']}" if m.get("word") else "") for m in t["marks"]]
-        out += [f"- {', '.join(f'{k} {v / 1000:.1f} с' for k, v in t['ms'].items())}; ${t.get('usd', 0):.4f}", ""]
-    return "\n".join(out)
-
-
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "invite":
@@ -514,8 +495,5 @@ if __name__ == "__main__":
     elif cmd == "backup" and len(sys.argv) == 3:
         with contextlib.closing(sqlite3.connect(sys.argv[2])) as to:
             db().backup(to); print("Копия готова:", to.execute("pragma quick_check").fetchone()[0])
-    elif cmd == "export":
-        g = OUT / "journal.md"
-        g.write_text("# Беседы с репетитором\n\nПометки «!!» поставил сам ученик: «не то» — плохой ответ, «пропустил ошибку» — разбор её не заметил.\n\n" + "\n".join(text(f, t["id"]) for u in ([owner()] if not SITE else []) for f in folders(u["id"]) for t in talks(f)), encoding="utf8"); print(g)
     else:
         print(__doc__)

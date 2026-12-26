@@ -23,6 +23,7 @@ const paths = {
   play:'<path fill="currentColor" d="M6 4.7c0-1 .7-1.6 1.7-1l12 7.3a1.2 1.2 0 0 1 0 2l-12 7.3c-1 .6-1.7 0-1.7-1z" stroke="none"/>',
   audio:'<path d="M3 9h4l5-5v16l-5-5H3zm13 0q3 3 0 6m3-9q6 6 0 12"/>',
   ear:'<path d="M5 10a7.5 7.5 0 1 1 15 0c0 4-5 5-6 9-1 4-7 4-8-1m3-8a3.6 3.6 0 0 1 7 0m-7 0c5 1 4 5 1 5"/>',
+  share:'<path d="M12 15V3M7 8l5-5 5 5M4 13v5a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-5"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
   save:'<path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4z"/>',
   check:'<path d="m4 12 5 5L20 6" stroke-width="2.6"/>',

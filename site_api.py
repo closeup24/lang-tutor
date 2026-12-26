@@ -10,7 +10,7 @@ import numpy as np
 import soundfile as sf
 from aiohttp import web
 
-from tutor import LANGS, NATIVE, api, cards, coach, commands, drills, lexicon, models, scores, speech, store
+from tutor import LANGS, NATIVE, api, cards, coach, commands, diary, drills, lexicon, models, scores, speech, store
 
 R = web.RouteTableDef()
 COOKIE = "lt"
@@ -296,6 +296,12 @@ async def journal_read(req):
 @R.delete("/api/journal/{talk}")
 async def journal_drop(req):
     await run(store.delete, pair(req), req.match_info["talk"]); return ok()
+
+
+@R.get("/api/export")
+async def export(req):
+    """Свои беседы, тренировки и карточки одним текстом; ?talk= — одна беседа открытой папки."""
+    t = req.query.get("talk", ""); return ok(await run(diary.export, req["user"]["id"], pair(req) if t else None, t, req.query.get("tz", "")))
 
 
 @R.post(r"/api/mark/{turn:\d+}")

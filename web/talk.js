@@ -394,6 +394,7 @@ function summary(){
     !T.active && h("button",{class:"primary",onclick:()=>closeAll(call)},icon("mic"),"Продолжить"),
     z.length ? mistakeList(z) : h("p",{},scores.length ? "На этой ступени всё чисто." : "Пока нет фраз для разбора."));
   if(!T.active) box.append(h("button",{class:"soft",onclick:()=>closeAll(()=>fresh())},"Начать с чистого листа"));
+  if(T.last?.talk) box.append(h("button",{class:"link",onclick:()=>exportSheet({id:T.last.talk})},"Экспорт беседы"));
 }
 function pauseTalk(){
   T.paused=true; T.open++; T.bye=false;

@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 sys.path.insert(0, "lab")
-from tutor import LANGS, api, assess, audio, coach, commands, cs, lang, lexicon, ready, ru, speech  # noqa: E402
+from tutor import LANGS, api, assess, audio, coach, commands, cs, diary, lang, lexicon, ready, ru, speech  # noqa: E402
 
 CS = {"rozhodnutí": "r o z ɦ o d n u c iː", "tři": "t r̝̊ ɪ", "řeka": "r̝ ɛ k a", "hrad": "ɦ r a t", "děkuji": "ɟ ɛ k u j ɪ", "město": "m ɲ ɛ s t o", "politika": "p o l ɪ t ɪ k a",
       "chléb": "x l ɛː p", "kde": "ɡ d ɛ", "policie": "p o l ɪ ts ɪ j ɛ", "většina": "v j ɛ tʃ ɪ n a", "banka": "b a ŋ k a", "dívka": "ɟ iː f k a", "auto": "a u t o"}
@@ -180,12 +180,37 @@ def test_journal(base, monkeypatch):
         base.mark(f, j, "не то", on=on)
     base.mark(f, i, "пропустил ошибку", "je"); base.mark(f, i, "пропустил ошибку", "je", False)
     assert [[m["mark"] for m in x["marks"]] for x in base.read(f, t)] == [[], ["не то"]] and base.talks(f)[0]["marks"] == 1
-    assert "!! не то" in base.text(f, t) and "[Má tam být h.] Ahoj!" in base.text(f, t)
+    assert "!! не то" in diary.text(f, t) and "[Má tam být h.] Ahoj!" in diary.text(f, t)
     for bad in (lambda: base.path(other, i), lambda: base.mark(other, i, "не то"), lambda: base.read(other, t), lambda: base.delete(f, "../x"), lambda: base.delete(f, "..")):
         with pytest.raises(FileNotFoundError):
             bad()
     base.delete(other, None); assert not gone and base.talks(f)
     base.delete(f, t); assert [g.name for g in gone] == [t] and not base.talks(f)
+
+
+def test_export(base):
+    """Экспорт: всё своё из всех папок, свежее сверху; видно, что скрыла придирчивость, на чём сбой и о чём спорят; чужого нет; одну беседу можно взять отдельно."""
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    import site_api
+    me, t0 = base.owner()["id"], 1_782_500_000; f, g = base.folder(me, "ru", "cs"), base.folder(me, "ru", "en"); other = base.folder(base.put("insert into user(name,key,at) values('Б','б',0)"), "ru", "cs"); one = "2026-06-26_1853_a"
+    with pytest.raises(base.Refused):
+        diary.export(me)
+    r = heard("Praha", "je", bad=["Praha"]); r["issues"][0] |= dict(bad=60, level=2)
+    row = dict(mode="fix", pick=1, rate=0, level="A2", heard="Praga je", text="Praha je", said="Ano. Praha. Líbí se ti?", after=5, fix=7, notes="Да.\nНравится?", result=r, issues=r["issues"], ms={"всё": 1200}, usd=.004, models=dict(talk="a/b"))
+    base.add(f, one, row, at=t0); k = base.add(f, one, row | dict(mode="chat", cut=1, errors=["Голос молчит"], set={"rate": -1}), at=t0 + 60)[2]; base.mark(f, k, "зря"); base.mark(f, k, "не то")
+    base.add(g, "2026-06-26_1910_b", dict(mode="scene", scene="cafe", pick=1, heard="", text="", said="Hello!", ms={}, usd=0, models={}), at=t0 + 1000); base.add(other, "2026-06-26_2000_c", row | dict(heard="чужое", text="чужое"), at=t0 + 4000)
+    base.add(f, "card-2026-06-26", dict(mode="card", heard="hrad", text="hrad", said="", ms={}, issues=[], result=heard("hrad")), at=t0 + 2000); base.add(f, "drill-2026-06-26", dict(mode="sound", drill="ř", level=43, heard="řeka", text="řeka", said="", ms={}, issues=r["issues"], result=heard("řeka")), at=t0 + 3000)
+    base.prefs("folder", f["id"], dict(own="говори о поездах")); d = diary.export(me, tz="Europe/Kyiv"); s = d["text"]
+    assert [d[k] for k in ("talks", "turns", "drill", "card")] == [2, 3, 1, 1] and "чужое" not in s and "говори о поездах" in s
+    at = [s.index(x) for x in ("## Тренировка 26.06.2026", "«ř» в «řeka»: 43 из 100", "## Карточки", "«hrad»: 100 из 100", "## Беседа 26.06.2026 22:10 (ru → en)", "(Кафе)", "Hello!", "## Беседа 26.06.2026 21:53 (ru → cs)", "понято как: Praha je", "60, скрыта: Praha — нужно h", "Ano. [Praha.] Líbí se ti?", "перевод: Да. / Нравится?", "Теперь: режим «Беседа»", "успев услышать предложений: 1", "- звуки: Praha: h", "сбой: Голос молчит", "!! зря", "!! не то")]
+    assert at == sorted(at) and s.count("- звуки:") == 1 and diary.export(me, tz="../../etc/passwd")["talks"] == 2
+    d = diary.export(me, f, one); assert (d["talks"], d["turns"], d["drill"]) == (1, 2, 0) and "Hello!" not in d["text"]
+    async def go():
+        app = web.Application(middlewares=[site_api.door]); app.add_routes([web.get("/api/export", site_api.export)])
+        async with TestClient(TestServer(app)) as c:
+            return [((x := await c.get("/api/export?" + q)).status, await x.text()) for q in ("tz=Europe/Kyiv", f"pair=ru-cs&talk={one}", f"pair=ru-en&talk={one}", "talk=../x")]
+    z = asyncio.run(go()); assert [x[0] for x in z] == [200, 200, 404, 404] and json.loads(z[0][1])["text"].split("\n", 3)[3] == s.split("\n", 3)[3] and "Hello!" not in z[1][1]
 
 
 def test_words_remember_every_take(base):
@@ -492,7 +517,7 @@ def test_correction_finds_its_place(base, monkeypatch, mode, wait):
     z = asyncio.run(go()); say = next(x for x in z if x["t"] == "say"); fix = say["text"][say["after"]:say["after"] + say["fix"]]; heard = " ".join(x["text"].strip() for x in z if x["t"] == "audio")
     assert not [x for x in z if x["t"] == "error"] and "Praha" in fix and heard == say["text"]      # что слышно, то и на экране
     assert (say["text"].endswith("líbí?") and say["text"][:say["after"]].strip() == ("Ano, moc hezké město, viď. Byla jsem tam v létě." if wait else "")) if mode == "fix" else say["text"] == fix.strip()
-    page = base.text(base.folder(1, "ru", "cs"), next(x for x in z if x["t"] == "done")["talk"]); assert f"[{fix.strip()}]" in page
+    page = diary.text(base.folder(1, "ru", "cs"), next(x for x in z if x["t"] == "done")["talk"]); assert f"[{fix.strip()}]" in page
 
 
 def test_correction_sounds_even_if_companion_fails(base, monkeypatch):
@@ -501,6 +526,19 @@ def test_correction_sounds_even_if_companion_fails(base, monkeypatch):
     async def go():
         async with TestClient(TestServer(talker(base, monkeypatch, .5, broken=True))) as c: return await tell(c, "mode=fix&sid=broken")
     z = asyncio.run(go()); get = lambda t: next(x for x in z if x["t"] == t); assert "Praha" in get("say")["text"] and any(x["t"] == "audio" for x in z) and "молчит" in get("error")["text"] and get("done")["turn"]
+    assert "молчит" in base.read(base.folder(1, "ru", "cs"), get("done")["talk"])[0]["errors"][0]
+
+
+def test_deaf_moment_leaves_a_trace(base, monkeypatch):
+    """Распознавание не ответило: ученик видит почему, и в журнале остаётся, что случилось; пустой записью голоса это не считается."""
+    from aiohttp.test_utils import TestClient, TestServer
+    import server
+    async def deaf(*a): raise RuntimeError("Распознавание молчит")
+    async def go():
+        app = talker(base, monkeypatch); monkeypatch.setattr(server.speech, "transcribe", deaf)
+        async with TestClient(TestServer(app)) as c: return await tell(c, "mode=fix&sid=deaf&cut=2")
+    z = asyncio.run(go()); f = base.folder(1, "ru", "cs"); t = base.read(f, z[-1]["talk"])[0]
+    assert [x["t"] for x in z] == ["error", "done"] and t["errors"] == ["Распознавание молчит"] and t["cut"] == 2 and not t["wav"] and "сбой: Распознавание молчит" in diary.text(f, z[-1]["talk"])
 
 
 def test_interrupted_answer_stays_interrupted(base, monkeypatch):
@@ -526,6 +564,22 @@ def test_lost_connection_does_not_double_the_record(base, monkeypatch):
         app = talker(base, monkeypatch); monkeypatch.setattr(web.StreamResponse, "write", write)
         async with TestClient(TestServer(app)) as c: await tell(c, "mode=fix&sid=lost")
     asyncio.run(go()); assert [t["n"] for t in base.talks(base.folder(1, "ru", "cs"))] == [1]
+
+
+def test_voice_of_any_rate():
+    """Голоса звучат в разных частотах, а Opus знает не все: образец хранится и читается при любой, той же длины и высоты."""
+    import io
+    import numpy as np
+    import soundfile as sf
+    for sr in (16000, 22050, 24000, 44100, 48000):
+        y, r = sf.read(io.BytesIO(audio.opus(np.sin(2 * np.pi * 440 * np.arange(sr) / sr).astype(np.float32) / 2, sr))); assert abs(len(y) / r - 1) < .05 and abs(np.abs(np.fft.rfft(y)).argmax() * r / len(y) - 440) < 3, sr
+
+
+@pytest.mark.parametrize("code", LANGS)
+def test_any_letter_has_a_known_sound(code):
+    """Köln, Łódź, Erdoğan: чужая буква не роняет разбор — каждый звук из правил чтения известен слуху."""
+    L = lang(code); known = {*L.PHONES, *L.FOLD}; s = [chr(c) for a, b in ((0x41, 0x250), (0x400, 0x530)) for c in range(a, b) if chr(c).isalpha()]
+    assert not {p: w for w in (*s, *(f"m{c}k" for c in s), "Köln", "Müller", "Łódź", "Erdoğan", "Ångström", "Señor", "façade") for _, ps in L.phonemize(w) for p in ps if p not in known}
 
 
 def test_failure_in_plain_words(capsys):

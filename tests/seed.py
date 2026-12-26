@@ -11,7 +11,7 @@ if not os.environ.get("LT_HOME") or (store.HOME / "tutor.sqlite3").exists():
 
 DAY, now = 86400, int(time.time())
 wav = np.random.default_rng(0).normal(0, .02, 24000).astype(np.float32)
-f = store.folder(u := store.owner()["id"], "ru", "cs"); store.prefs("user", u, {"pair": "ru-cs"})
+f = store.folder(u := store.owner()["id"], "ru", "cs"); store.prefs("user", u, {"pair": "ru-cs", "adopted": 1})      # adopted — журнал первой версии с этого ПК сюда не переезжает
 
 
 def heard(*words: str, bad=()) -> dict:

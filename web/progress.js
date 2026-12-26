@@ -1,5 +1,5 @@
 "use strict";
-/* Успехи: «было и стало» своим голосом, 14 дней точности, трудные слова и звуки, прошлые беседы. */
+/* Успехи: «было и стало» своим голосом, 14 дней точности, трудные слова и звуки, прошлые беседы и их экспорт. */
 let days = 0;
 
 function progressPage(sub) {
@@ -144,7 +144,7 @@ async function talksPage(box) {
   let z;
   try { z = await api("api/journal"); } catch (e) { fill(box, pageHead("Беседы", "lilac", "cards", "", "", "#progress"), h("div", "page-wrap page-content", h("p", "trouble", e.message))); return; }
   const body = h("div", "page-wrap page-content",
-    h("p", "dim", ME.site ? "Записи и тексты лежат на сервере сайта, видишь их только ты." : "Записи и тексты лежат только на этом компьютере."),
+    h("p", "dim", (z.length ? plural(z.length, "беседа", "беседы", "бесед") + ". " : "") + (ME.site ? "Записи и тексты лежат на сервере сайта, видишь их только ты." : "Записи и тексты лежат только на этом компьютере.")),
     z.length
       ? h("ol", "talks", z.map(t => h("li", {}, h("button", { onclick: () => diary(t) },
           h("span", "stack",
@@ -153,7 +153,29 @@ async function talksPage(box) {
           ball(t.score != null ? Math.round(t.score) : null), ico("next", 17)))))
       : h("p", "empty", S.log ? "Пока пусто. Поговори — и беседа появится здесь." : "Запись бесед выключена в настройках разговора."),
     z.length && h("div", "row small edit", h("button", { class: "chip-btn", onclick: () => sure("Удалить весь журнал?", `Бесед: ${z.length}. Пропадут и записи голоса, и история слов этой папки.`, "Удалить", () => api("api/journal", undefined, "DELETE")) }, "Удалить весь журнал")));
-  fill(box, pageHead("Беседы", "lilac", "cards", "", h("span", {}, plural(z.length, "беседа", "беседы", "бесед")), "#progress"), body);
+  fill(box, pageHead("Беседы", "lilac", "cards", "", exportBtn(), "#progress"), body);
+}
+
+/* ---------- экспорт: одним текстом, чтобы отправить на разбор ---------- */
+const exportBtn = t => h("button", { class: "chip-btn", onclick: () => exportSheet(t) }, ico("share", 18), "Экспорт");
+async function exportSheet(t) {     // t — одна беседа {id, at}; без неё — всё
+  const b = sheet(t ? "Экспорт беседы" : "Экспорт", h("p", "wait", "Собираю текст…"));
+  try {
+    const d = await api("api/export?" + new URLSearchParams({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "", ...(t && { talk: t.id }) }));
+    const day = (t?.at ? new Date(t.at * 1000) : new Date()).toLocaleString("sv").slice(0, t ? 16 : 10).replace(/[ :]/g, "-");
+    const file = new File([d.text], `tutor-${day}.txt`, { type: "text/plain" });
+    const save = () => { const a = h("a", { href: URL.createObjectURL(file), download: file.name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3); note("Файл в загрузках: " + file.name); };
+    const send = () => navigator.share({ files: [file] }).catch(e => { if (e.name !== "AbortError") save(); });     // закрыл окно отправки — не сбой
+    const phone = matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] });
+    const inside = [!t && d.talks && plural(d.talks, "беседа", "беседы", "бесед"), d.turns && plural(d.turns, "реплика", "реплики", "реплик"), d.drill && plural(d.drill, "попытка", "попытки", "попыток") + " в тренировке", d.card && plural(d.card, "карточка", "карточки", "карточек") + " вслух"].filter(Boolean).join(", ");
+    fill(b,
+      h("p", {}, inside + (!t && ME.folders.length > 1 ? " из всех папок" : "") + " — одним текстом: твои слова, ответы репетитора, разбор звуков и отметки. Голоса в файле нет."),
+      h("button", { class: "primary full", onclick: phone ? send : save }, ico("share", 21), phone ? "Отправить файл" : "Скачать файл"),
+      h("div", "row small",
+        phone && h("button", { class: "chip-btn", onclick: save }, "Скачать"),
+        h("button", { class: "chip-btn", onclick: e => busy(e.currentTarget, async () => { await navigator.clipboard.writeText(d.text); note("Текст скопирован"); }) }, "Скопировать текст")),
+      h("p", "dim", "Репетитор ответил плохо? Нажми «не то» под этим ответом в беседе — отметка попадёт в файл."));
+  } catch (e) { fill(b, h("p", "trouble", e.message)); }
 }
 
 async function diary(t) {
@@ -166,7 +188,7 @@ async function diary(t) {
   };
   const modesText = t.modes?.length ? t.modes.map(m => C.modes[m]?.[0] || m).join(", ") : "";
   sheet(when(t.at),
-    modesText && h("p", "dim", `Режимы: ${modesText} · ${usd(t.usd || 0)}`),
+    h("div", "row between", h("p", "dim", [modesText, usd(t.usd || 0)].filter(Boolean).join(" · ")), exportBtn(t)),
     wrong.length && typeof mistakeList === "function" ? h("details", {}, h("summary", {}, `Что поправить: ${wrong.length}`), mistakeList(wrong)) : h("p", "dim", "Уверенных ошибок не было."),
     h("div", "diary", z.flatMap(x => {
       const m = k => x.marks.find(q => q.mark === k);

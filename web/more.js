@@ -29,6 +29,7 @@ function morePage() {
 
     h("h2", {}, "Мой профиль"),
     rowLink("key", "Ключи и сервисы", keySummary, "#me", orKey || ME.host ? "neutral" : "sun"),
+    rowLink("share", "Экспорт", "Все беседы и тренировки", () => exportSheet(), "neutral"),
     rowLink("globe", "Языки и папки", `${pairText} · ${plural(ME.folders.length, "папка", "папки", "папок")}`, () => pairSheet(), "neutral"),
     (ME.site || ME.user?.admin) && rowLink("user", ME.site ? ME.user.admin ? "Люди, пароль и выход" : "Пароль и выход" : "Оценки и приложение", ME.site ? ME.user.name : "Обновить рейтинги и установить на телефон", "#me", "neutral"));
 
