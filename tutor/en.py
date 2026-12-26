@@ -31,11 +31,16 @@ def words_of(text: str) -> list[str]:
 
 
 @lru_cache
-def _book() -> dict[str, list]:
-    f = MODELS / "en_say.txt"; out = {}
+def _book() -> dict[str, str]:
+    """Слово → его чтения через «|», главное первым. Разбираем при обращении: разобранный целиком словарь занял бы 200 МБ."""
+    f = MODELS / "en_say.txt"; d = {}
     for l in open(f, encoding="utf8") if f.exists() else ():
-        w, ps = l.rstrip("\n").split("\t"); out.setdefault(w, []).append(_arpa(ps.split()))
-    return out
+        w, ps = l.rstrip("\n").split("\t"); d[w] = d[w] + "|" + ps if w in d else ps
+    return d
+
+
+def _read(w: str) -> list[list[str]]:
+    return [_arpa(ps.split()) for ps in _book()[w].split("|")]
 
 
 def _arpa(ps) -> list[str]:
@@ -47,11 +52,11 @@ def says(word: str) -> tuple:
     """Все законные чтения слова, главное первым."""
     w = word.lower().replace("’", "'"); d = _book()
     if w in d:
-        return tuple(map(tuple, d[w]))
+        return tuple(map(tuple, _read(w)))
     if "-" in w:
         return (tuple(p for x in w.split("-") if x for p in says(x)[0]),)
     if w.endswith("'s") and w[:-2] in d:
-        b = d[w[:-2]][0]; return (tuple(b + (["ə", "z"] if b[-1] in ("s", "z", "ʃ", "ʒ", "tʃ", "dʒ") else ["s"] if b[-1] in _DEV.values() else ["z"])),)
+        b = _read(w[:-2])[0]; return (tuple(b + (["ə", "z"] if b[-1] in ("s", "z", "ʃ", "ʒ", "tʃ", "dʒ") else ["s"] if b[-1] in _DEV.values() else ["z"])),)
     from .cs import espeak_stress
     out = []
     for p in espeak_stress(w, "en-us").replace("|", " ").split():
@@ -124,7 +129,10 @@ def allowed(words, w, i) -> set:
 def _alt():
     """(звуки слова → остальные чтения той же длины, звуки служебных слов) — строится один раз по словарю."""
     a, s = {}, set()
-    for w, vs in _book().items():
+    for w, x in _book().items():
+        if w not in _WEAKWORD and "|" not in x:
+            continue
+        vs = _read(w)
         if w in _WEAKWORD:
             s |= set(map(tuple, vs))
         for v in vs:

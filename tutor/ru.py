@@ -71,6 +71,11 @@ _UNSTRESSED = set("уже или чтобы она они оно его её и�
                   "которого которой которых где как так там тут вот для надо чего кого всего была было были будет чем они".split())
 
 
+# Где библиотека ставит ударение не туда и где словари разрешают оба: проверено на 160 словах, в которых ошибаются чаще всего
+_SURE = {w.replace("+", ""): w for w in "некрол+ог крас+ивее сверл+ит сверл+ишь щав+ель мастерск+и".split()}
+_EITHER = {a.replace("+", ""): [a, b] for a, b in (("+иначе", "ин+аче"), ("одновр+еменно", "одноврем+енно"), ("кулин+ария", "кулинар+ия"), ("тв+орог", "твор+ог"), ("+искристый", "искр+истый"))}
+
+
 @lru_cache
 def _accentor():
     import warnings
@@ -83,12 +88,15 @@ def _accentor():
 def accent(text: str) -> str:
     """Текст → текст с «+» перед ударной гласной и буквой ё. Свои «+» или знак ударения остаются как есть."""
     text = re.sub(r"(\w)\u0301", r"+\1", text)
-    return " ".join(w if "+" in w else _accentor()(w) for w in [text]) if "+" in text else _accentor()(text)
+    if "+" in text:
+        return text
+    sure = lambda m: (x[0].upper() + x[1:] if m[0][0].isupper() else x) if (x := _SURE.get(m[0].replace("+", "").lower())) else m[0]
+    return re.sub(r"[\w+]+", sure, _accentor()(text))
 
 
 def _both(bare: str) -> list[str]:
     """Слова, которые пишутся одинаково, а читаются по-разному: за́мок и замо́к, все и всё. Библиотека угадывает не всегда — ругать нельзя ни за одно чтение."""
-    return _accentor().homosolver.homodict.get(bare.replace("ё", "е"), [])
+    return _EITHER.get(bare) or _accentor().homosolver.homodict.get(bare.replace("ё", "е"), [])
 
 
 def yo(text: str) -> list[bool]:

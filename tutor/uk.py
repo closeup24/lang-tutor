@@ -64,6 +64,10 @@ def known(word: str) -> bool:
     d = _trie(); return any(w in d for w in (word, word.title()))
 
 
+# словарь знает у этих слов два ударения, а нейросеть выбирает из них редкое
+_USUAL = {w.replace("\u0301", ""): w.index("\u0301") - 1 for w in "до́брий до́бра до́бре до́брі до́брого до́брої до́брій до́бру до́бром до́брим до́брими до́брих за́раз дя́кую дя́куємо робо́та робо́ти робо́ту робо́ті робо́тою коро́ва коро́ви коро́ву".split()}
+
+
 @lru_cache(maxsize=20000)
 def accent(text: str) -> str:
     """Текст → текст с «+» перед ударной гласной; свои знаки ударения остаются как есть."""
@@ -71,7 +75,7 @@ def accent(text: str) -> str:
     out = []
     for w in text.split(" "):
         if "+" not in w and re.search(f"[{VOWEL_LETTERS}]", w.lower()):
-            w = re.sub(r"[^\W\d_]+(?:'[^\W\d_]+)*", lambda m: m[0][:k[0]] + "+" + m[0][k[0]:] if len(k := stresses(m[0])) == 1 else _accentor()(m[0]), w)
+            w = re.sub(r"[^\W\d_]+(?:'[^\W\d_]+)*", lambda m: m[0][:k[0]] + "+" + m[0][k[0]:] if len(k := (_USUAL[m[0].lower()],) if m[0].lower() in _USUAL else stresses(m[0])) == 1 else _accentor()(m[0]), w)
         out.append(w)
     return " ".join(out)
 

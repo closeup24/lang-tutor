@@ -5,9 +5,11 @@ import base64
 import contextvars
 import json
 import os
+import re
 import sys
 import threading
 import time
+import traceback
 
 import httpx
 
@@ -34,6 +36,14 @@ def env(name: str) -> str | None:
     for l in open(f, encoding="utf8") if f.exists() else ():
         if l.startswith(name + "="):
             return l.split("=", 1)[1].strip().strip("\"'") or None
+
+
+def plain(e: BaseException) -> str:
+    """Сбой — словами для ученика. Свои сообщения мы пишем по-русски, их отдаём как есть; остальное — сеть или ошибка в программе: след — в журнал сервера."""
+    if re.search("[а-яё]", s := str(e)):
+        return s[:400]
+    traceback.print_exception(e)
+    return "Связь с моделью прервалась. Попробуй ещё раз" if isinstance(e, (httpx.HTTPError, OSError)) else "Сбой внутри программы. Попробуй ещё раз"
 
 
 def key() -> str:

@@ -54,18 +54,17 @@ class GMM:
 def viterbi(em: np.ndarray, optional: np.ndarray, mind: int = 2):
     """em [кадр × состояние] → границы. optional — паузы, их можно пропустить. Каждый звук не короче mind кадров."""
     T, S = em.shape
-    c = np.vstack([np.zeros(S), np.cumsum(em, 0)])
+    c = np.vstack([np.zeros(S), np.cumsum(em, 0)]); gone = np.full(S, -np.inf); hop = np.r_[False, False, optional[1:-1]][:S]; J = np.arange(S)      # hop: перед звуком стоит пауза, её можно перескочить
     # состояние раздваиваем: «вход» длиной mind кадров и «продолжение» — так держим минимум длины
     D = np.full((T + 1, S), -np.inf); st = np.zeros((T + 1, S), int); src = np.full((T + 1, S), -1)
     for t in range(mind, T + 1):
         t0 = t - mind
-        ent = np.full(S, -np.inf); fr = np.full(S, -1)
-        for j in range(S):
-            if t0 == 0:
-                if j == 0 or (j == 1 and optional[0]): ent[j] = 0
-            else:
-                if j and D[t0, j - 1] > ent[j]: ent[j], fr[j] = D[t0, j - 1], j - 1
-                if j > 1 and optional[j - 1] and D[t0, j - 2] > ent[j]: ent[j], fr[j] = D[t0, j - 2], j - 2
+        if t0 == 0:
+            ent = gone.copy(); fr = np.full(S, -1); ent[0] = 0
+            if S > 1 and optional[0]: ent[1] = 0
+        else:
+            a = np.r_[-np.inf, D[t0, :-1]]; b = np.where(hop, np.r_[-np.inf, -np.inf, D[t0, :-2]][:S], -np.inf); two = b > a
+            ent = np.where(two, b, a); fr = np.where(np.isfinite(ent), J - 1 - two, -1)
         new = ent + c[t] - c[t0]; stay = D[t - 1] + em[t - 1]
         k = new > stay
         D[t] = np.where(k, new, stay); st[t] = np.where(k, t0, st[t - 1]); src[t] = np.where(k, fr, src[t - 1])

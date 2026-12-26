@@ -1,4 +1,5 @@
 import importlib
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,8 +25,9 @@ def accentor(*a):
 
 
 def ready() -> tuple[str, ...]:
-    """Языки, для которых скачаны обученные слои."""
-    return tuple(c for c in LANGS if (MODELS / f"{c}_head.pt").exists() and (MODELS / f"{c}_limits.json").exists())
+    """Языки, для которых скачаны обученные слои. LT_LANGS=cs,ru — взять только эти: меньше памяти."""
+    only = os.environ.get("LT_LANGS", ",".join(LANGS)).split(",")
+    return tuple(c for c in LANGS if c in only and (MODELS / f"{c}_head.pt").exists() and (MODELS / f"{c}_limits.json").exists())
 
 
 def which(text: str, native: str, target: str) -> str:

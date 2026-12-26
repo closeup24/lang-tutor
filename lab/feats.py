@@ -1,12 +1,12 @@
-"""Обучающий набор настройки на язык: слои слуха PhoneticXEUS на речи носителей и бессмысленных словах.   python lab/feats.py ru"""
+"""Обучающий набор настройки на язык: слои слуха PhoneticXEUS на речи носителей, бессмысленных и отдельных словах.   python lab/feats.py ru"""
 import random, re, sys, time
 from concurrent.futures import ThreadPoolExecutor
-import torch
+import numpy as np, torch
 sys.path.insert(0, "lab")
 from cases import path
 from pseudo import czech, items
 from tutor import DATA, OUT, audio, lang, recognizers as R
-SIZE = {"cs": (480, 360), "ru": (560, 520), "uk": (330, 330), "en": (330, 330), "es": (260, 260)}       # женщин, мужчин
+SIZE = {"cs": (480, 360), "ru": (560, 520), "uk": (600, 600), "en": (600, 600), "es": (600, 600)}       # женщин, мужчин
 CYR = ("ru", "uk")
 def fleurs(code, part, lo=3, hi=13):
     """[(файл, текст, пол, номер фразы)] — без цифр и латиницы."""
@@ -24,10 +24,21 @@ def rows(code, part):
     for f, t, _, n in fleurs(code, "dev", hi=15):
         if n not in seen: seen.add(n); dev.append(("носители", f, t))
     return dev[:70] + [("бессмысл. " + v[1][:12], path(*v, s), t) for v, s, t in items(code, "test")]
+def words(code, *parts):
+    """Отдельные слова из lab/words.py: [(вид, запись, звуки по словам, текст)]. Вокруг слова — тишина с шорохом, как с микрофона."""
+    f = DATA / f"words/{code}.pt"; out = []
+    for i, x in enumerate(torch.load(f, weights_only=False) if f.exists() else []):
+        if x["part"] not in parts: continue
+        r = np.random.default_rng(i); w = x["wav"].astype(np.float32) / 32768; w = w / max(1e-3, np.abs(w).max()) * r.uniform(.2, .8); a, b = (np.zeros(int(q * 16000), np.float32) for q in r.uniform(.12, .4, 2))
+        w = np.concatenate([a, w, b]); out.append(("слова: " + x["kind"].split()[0], w + r.normal(0, 10 ** r.uniform(-3.8, -2.6), len(w)).astype(np.float32), x["phones"], x["text"]))
+    return out
 if __name__ == "__main__":
     c = sys.argv[1]                                   # храним текст, а не звуки: правила чтения можно менять, не считая слои заново
-    for part in sys.argv[2:] or ("dev", "train"):
-        t0 = time.time(); I = rows(c, part)
+    for part in sys.argv[2:] or ("dev", "train", "words"):
+        t0 = time.time()
+        if part == "words":                           # здесь храним сами звуки: у концов фраз они зависят от всей фразы
+            D = [(k, R.pxeus().layers(x).half().cpu(), y, p) for p in ("train", "tune", "test") for k, x, y, _ in words(c, p)]; torch.save(D, OUT / f"feats_{c}_words.pt"); print(c, part, len(D), f"{time.time()-t0:.0f} с", flush=True); continue
+        I = rows(c, part)
         if c == "cs" and part == "train":             # ещё и синтезатор с точно заданными длинами
             from tutor import synth
             L = lang(c)

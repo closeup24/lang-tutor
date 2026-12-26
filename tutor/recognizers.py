@@ -13,6 +13,7 @@ from torch import nn
 from . import MODELS
 
 FRAME = 0.02
+HOP, WIN, PAD = 320, 1000, 50                        # отсчётов в кадре; окно и запас по краям, кадров
 
 
 class Head(nn.Module):
@@ -37,35 +38,86 @@ class Head(nn.Module):
         return self.o(h).log_softmax(-1)
 
 
+FULL = MODELS / "pxeus_gpu/model.safetensors"
+SMALL = MODELS / "pxeus_int8.safetensors"             # веса по 8 бит, делает tools/squeeze.py: на сервере полные не нужны
+small = lambda: SMALL.exists() and os.environ.get("LT_FULL") != "1" and (not torch.cuda.is_available() or not FULL.exists())
+
+
+def bare():
+    """Сеть без весов, памяти не занимает. Код модели лежит рядом с весами и просмотрен 25.12.2026; обёртка transformers не работает с v5 — собираем напрямую."""
+    d = MODELS / "pxeus_gpu"
+    if str(d) not in sys.path:
+        sys.path.insert(0, str(d))
+    from pxeus.model.xeusphoneme import builders
+    res = d / "pxeus/model/xeusphoneme/resources"
+    with torch.device("meta"):
+        m = builders.build_xeus_pr_from_hf(work_dir=str(d), hf_repo=None, config_file=str(res / "xeus_config.yaml"), vocab_file=str(res / "ipa_vocab.json"),
+                                           load_ckpt=False, interctc_layer_idx=[4, 8, 12], interctc_use_conditioning=True)
+    for x in m.modules():
+        if hasattr(x, "use_sdpa"):
+            x.use_sdpa = True                              # то же внимание средствами PyTorch: быстрее и не хранит таблицу «кадр × кадр» каждого слоя — 600 МБ на 20 с звука
+    return m
+
+
+def squeezed(m, file):
+    """Готовые 8-битные веса встают в сеть по одному слою. Пик памяти — сама сеть и один слой, а не вся точная модель."""
+    from safetensors import safe_open
+    from torch.ao.nn.quantized.dynamic import Linear
+    with safe_open(str(file), "pt") as f:
+        names = set(f.keys()); tight = [n[:-13] for n in names if n.endswith(".weight.scale")]; skip = {n + e for n in tight for e in (".weight", ".weight.scale", ".bias")}
+        m.load_state_dict({n: f.get_tensor(n).clone() for n in names - skip}, strict=False, assign=True)      # сначала точные: сжатому слою этот способ не подходит
+        for n in tight:
+            x = m.get_submodule(n); w = torch._make_per_channel_quantized_tensor(f.get_tensor(n + ".weight"), s := f.get_tensor(n + ".weight.scale"), torch.zeros(len(s), dtype=torch.long), 0)
+            q = Linear(x.in_features, x.out_features, bias_=x.bias is not None, dtype=torch.qint8); q.set_weight_bias(w, f.get_tensor(n + ".bias").clone() if x.bias is not None else None)      # копия: иначе смещение держит в памяти весь файл
+            up, _, last = n.rpartition("."); setattr(m.get_submodule(up), last, q)
+    if lost := [n for n, x in [*m.named_parameters(), *m.named_buffers()] if x.is_meta]:
+        raise RuntimeError(f"В {file} не хватает весов: {lost[:3]}")
+    return m
+
+
 class Pxeus:
-    """PhoneticXEUS (CMU, 2026), 70+ языков. Код модели лежит рядом с весами и просмотрен 25.12.2026."""
+    """PhoneticXEUS (CMU, 2026), 70+ языков."""
 
     def __init__(self):
         from safetensors.torch import load_file
-        d = MODELS / "pxeus_gpu"
-        sys.path.insert(0, str(d))
-        from pxeus.model.xeusphoneme import builders  # обёртка transformers не работает с v5 — собираем сеть напрямую
-        res = d / "pxeus/model/xeusphoneme/resources"
-        m = builders.build_xeus_pr_from_hf(work_dir=str(d), hf_repo=None, config_file=str(res / "xeus_config.yaml"), vocab_file=str(res / "ipa_vocab.json"),
-                                           load_ckpt=False, interctc_layer_idx=[4, 8, 12], interctc_use_conditioning=True)
-        m.load_state_dict({k.removeprefix("model."): x for k, x in load_file(str(d / "model.safetensors")).items()}, strict=True)
-        self.dev = "cuda" if torch.cuda.is_available() else "cpu"
-        self.m = m.to(self.dev).eval()
-        if self.dev == "cpu" and os.environ.get("LT_FULL") != "1":      # на процессоре веса по 8 бит: вдвое быстрее и вчетверо меньше памяти, ошибок столько же (lab/small.py)
-            ctc, self.m.ctc = self.m.ctc, None; torch.ao.quantization.quantize_dynamic(self.m, {nn.Linear}, dtype=torch.qint8, inplace=True); self.m.ctc = ctc      # последний слой оставляем точным: его спрашивает raw()
-            gc.collect()                                   # иначе прежние веса так и лежат в памяти: 3,4 ГБ вместо 1,2
-            if sys.platform == "linux":
-                ctypes.CDLL(None).malloc_trim(0)           # и освобождённое надо явно вернуть системе
-        v = json.load(open(d / "ipa_vocab.json", encoding="utf8"))
+        self.dev = "cuda" if torch.cuda.is_available() else "cpu"; m = bare()
+        if small():
+            self.dev = "cpu"; self.m = squeezed(m, SMALL).eval()
+        else:
+            m.load_state_dict({k.removeprefix("model."): x for k, x in load_file(str(FULL)).items()}, strict=True, assign=True); self.m = m.to(self.dev).eval()
+        gc.collect()
+        if sys.platform == "linux":
+            ctypes.CDLL(None).malloc_trim(0)               # освобождённое надо явно вернуть системе
+        v = json.load(open(MODELS / "pxeus_gpu/ipa_vocab.json", encoding="utf8"))
         self.vocab = [k for k, _ in sorted(v.items(), key=lambda x: x[1])]
+
+    def front(self, x):
+        """Первые слои: звук → кадры по 20 мс. Каждый кадр видит только свои 25 мс, поэтому считаем кусками по 3 с: ответ тот же, а памяти на длинную запись не нужно втрое больше."""
+        f, n = self.m.frontend, (x.shape[1] - 400) // HOP + 1; out = []
+        for a in range(0, n, 160):
+            y = x[:, None, a * HOP:(min(a + 160, n) - 1) * HOP + 400]
+            for q in f.layers:
+                y, _ = q(y, None)
+            out.append(f.final_norm(y.transpose(1, 2)))
+        return torch.cat(out, 1)
 
     @torch.inference_mode()
     def layers(self, wav) -> torch.Tensor:
-        """Слои 4, 8, 12 и последний: [слой, кадр, 1024]."""
-        x = torch.from_numpy(wav).float()[None].to(self.dev)
+        """Слои 4, 8, 12 и последний: [слой, кадр, 1024]. Без последних семи (опыт 26.12.2026) нейроголоса разбираются так же, а живые люди — вдвое хуже. Запись длиннее 24 с считаем окнами с запасом в секунду по краям: память и время растут с квадратом длины окна."""
+        x = torch.from_numpy(np.asarray(wav, np.float32))[None].to(self.dev)
+        if x.shape[1] < 400:
+            x = nn.functional.pad(x, (0, 400 - x.shape[1]))
         with torch.autocast(self.dev, dtype=torch.float16, enabled=self.dev == "cuda"):
-            fin, mid = self.m.encode(x, torch.tensor([x.shape[1]], device=self.dev))[0]
-        return torch.stack([h[0] for _, h in mid] + [fin[0]], 0).float()
+            h = self.front(nn.functional.layer_norm(x, x.shape)); n, out = h.shape[1], []
+            for a in range(0, n, WIN) if n > WIN * 1.2 else (0,):
+                b = min(a + WIN, n) if n > WIN * 1.2 else n; l, r = max(0, a - PAD), min(n, b + PAD)
+                out.append(self.encode(h[:, l:r])[:, a - l:b - l].float())
+        return torch.cat(out, 1)
+
+    def encode(self, h):
+        """То же, что encode() модели, но с готовыми первыми слоями."""
+        n = torch.tensor([h.shape[1]], device=self.dev); h, n = self.m.preencoder(h, n)
+        fin, mid = self.m.encoder(h, n, masks=torch.zeros(1, h.shape[1], dtype=torch.bool, device=self.dev), ctc=self.m.ctc)[0]; return torch.stack([q[0] for _, q in mid] + [fin[0]], 0)
 
     def ask(self, raw, a, b, heard: str, want: str) -> float:
         """Между кадрами a и b: насколько звуки из heard вероятнее звуков из want (логарифм)."""

@@ -41,8 +41,9 @@ class _Forms:
 def words(code: str):
     if code == "uk":
         return _Forms()
+    import marisa_trie
     f = MODELS / f"{code}_words.txt"
-    return frozenset(f.read_text(encoding="utf8").split()) if f.exists() else frozenset()
+    return marisa_trie.Trie(f.read_text(encoding="utf8").split() if f.exists() else ())      # то же множество слов, но в двадцать раз меньше памяти
 
 
 def distance(a, b) -> int:
