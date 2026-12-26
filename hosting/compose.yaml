@@ -9,15 +9,19 @@ services:
     init: true
     environment:
       LT_ORIGINS: https://${LT_DOMAIN:?адрес сайта, например tutor.ouroboros.day}
+      LT_LANGS: ${LT_LANGS:-ru,uk,cs,en,es}
     volumes:
       - ${LT_DATA:-/srv/lang-tutor/data}:/data
       - ${LT_MODELS:-/srv/lang-tutor/models}:/app/models:ro
     read_only: true
-    tmpfs: ["/tmp:rw,nosuid,size=256m", "/app/out:rw,nosuid,size=64m,uid=10010"]
+    tmpfs: ["/tmp:rw,nosuid,size=128m", "/app/out:rw,nosuid,size=32m,uid=10012"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: ${LT_MEMORY:-4g}
-    pids_limit: 300
+    mem_limit: ${LT_MEMORY:-1900m}
+    memswap_limit: ${LT_MEMORY:-1900m}
+    oom_score_adj: 500        # кончится память на сервере — система остановит репетитора, а не соседей
+    cpu_shares: 512           # ядра сначала соседям: у них 1024
+    pids_limit: 200
     logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     networks: [caddy-sites]
 networks:

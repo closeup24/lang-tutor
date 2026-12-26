@@ -1,3 +1,4 @@
+# Репетитор произношения (репозиторий lang-tutor). На сервере: /etc/caddy-sites/tutor.caddy (подключается общим Caddy).
 tutor.ouroboros.day {
 	encode zstd gzip
 	header {

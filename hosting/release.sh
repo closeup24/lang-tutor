@@ -1,37 +1,65 @@
 #!/usr/bin/env bash
-# Выпуск репетитора на сервере: берёт main из GitHub, собирает, запускает, проверяет; не ожил — возвращает прежний.
-#   sudo bash release.sh                 выпустить
-#   sudo bash release.sh backup          копия базы и записей голоса в /srv/lang-tutor/backup (14 последних)
-#   sudo bash release.sh invite          ссылка-приглашение хозяину сайта
+# Репетитор на сервере, от root. Зовёт его с ПК hosting/deploy.ps1: он держит общий замок выпусков и кладёт сюда свежую копию этого файла.
+#   release.sh                 выпустить main из GitHub: собрать, запустить, проверить; не ожил — вернуть прежний выпуск
+#   release.sh backup          копия базы и записей голоса в /srv/lang-tutor/backup (14 последних)
+#   release.sh invite          ссылка-приглашение хозяину сайта
+#   release.sh caddy <файл>    адрес сайта в общем Caddy: меняет, только если файл другой и весь набор верен
+#   release.sh status          что запущено, память и место
 set -euo pipefail
 ROOT=${LT_ROOT:-/srv/lang-tutor}; export LT_DOMAIN=${LT_DOMAIN:-tutor.ouroboros.day} LT_DATA=$ROOT/data LT_MODELS=$ROOT/models
-REPO=${LT_REPO:-https://github.com/closeup24/lang-tutor.git}; BRANCH=${LT_BRANCH:-main}; SRC=$ROOT/src; dc() { docker compose -f "$SRC/hosting/compose.yaml" "$@"; }
+REPO=${LT_REPO:-https://github.com/closeup24/lang-tutor.git}; BRANCH=${LT_BRANCH:-main}; SRC=$ROOT/src; OWNER=10012
+dc() { docker compose -f "$SRC/hosting/compose.yaml" "$@"; }
+health() { docker exec lang-tutor python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8791/healthz').read().decode())"; }
 case ${1:-release} in
 invite) docker exec lang-tutor python -m tutor.store invite admin; exit ;;
+status) docker ps -f name='^lang-tutor$' --format '{{.Image}}  {{.Status}}'; health; docker stats --no-stream --format 'память {{.MemUsage}}, процессор {{.CPUPerc}}' lang-tutor; free -m | sed -n 2p; du -sh "$ROOT"/* | sort -h; df -h / | tail -1; exit ;;
 backup)
   D=$ROOT/backup/$(date +%Y%m%d-%H%M%S); mkdir -p "$D"; chmod 700 "$ROOT/backup" "$D"
   # отдельным контейнером: копия нужна и тогда, когда сам сайт лежит
-  docker run --rm --network none -v "$ROOT/data:/data" "$(docker inspect -f '{{.Config.Image}}' lang-tutor)" python -m tutor.store backup /data/copy.sqlite3; mv "$ROOT/data/copy.sqlite3" "$D/tutor.sqlite3"
+  docker run --rm --network none --memory 300m -v "$ROOT/data:/data" "$(docker inspect -f '{{.Config.Image}}' lang-tutor)" python -m tutor.store backup /data/copy.sqlite3; mv "$ROOT/data/copy.sqlite3" "$D/tutor.sqlite3"
   # записи голоса и картинки не меняются, поэтому копии ссылаются на одни и те же файлы и места почти не занимают
-  for x in voice pictures; do [ -d "$ROOT/data/$x" ] && cp -al "$ROOT/data/$x" "$D/$x"; done
+  for x in voice pictures; do [ ! -d "$ROOT/data/$x" ] || cp -al "$ROOT/data/$x" "$D/$x"; done
   ls -1d "$ROOT"/backup/2* | head -n -14 | xargs -r rm -rf; echo "Копия: $D. Ключ шифрования $ROOT/data/secret.key в неё не входит: храни его отдельно"; exit ;;
+caddy)
+  NEW=${2:?файл с адресом сайта}; S=/etc/caddy-sites; TO=$S/tutor.caddy; C=$S/.candidate
+  if cmp -s "$NEW" "$TO"; then echo "Caddy: адрес уже такой"; exit; fi
+  P=$(docker ps -q --filter volume=$S); [ "$(wc -w <<<"$P")" = 1 ] || { echo "Не найден один общий Caddy: он подключает папку $S" >&2; exit 1; }
+  IN=$(docker inspect -f '{{range .Mounts}}{{if eq .Source "'$S'"}}{{.Destination}}{{end}}{{end}}' "$P"); trap 'rm -rf "$C"' EXIT
+  check() {   # весь набор сайтов вместе с этим файлом — глазами того же Caddy: ошибка в одном файле уронила бы всех
+    rm -rf "$C"; mkdir "$C"; cp -p $S/*.caddy "$C/"; [ -z "$1" ] || install -m 0644 "$1" "$C/tutor.caddy"
+    docker exec "$P" cat /etc/caddy/Caddyfile | sed "s#import $IN/\*\.caddy#import $IN/.candidate/*.caddy#" >"$C/Caddyfile"
+    grep -q "import $IN/.candidate/" "$C/Caddyfile" && docker exec "$P" caddy validate --config "$IN/.candidate/Caddyfile" --adapter caddyfile 2>&1
+  }
+  sites() {   # что отвечают соседи прямо сейчас
+    for h in "${LT_DOMAIN#*.}" $(grep -hoE "^[a-z0-9-]+\.${LT_DOMAIN#*.}" $S/*.caddy | grep -vx "$LT_DOMAIN" | sort -u); do echo "$h $(curl -s -o /dev/null -m 10 -w '%{http_code}' --resolve "$h:443:127.0.0.1" "https://$h/")"; done
+  }
+  check "" >/dev/null || { echo "Нынешний набор Caddy не проходит проверку — не трогаю" >&2; exit 1; }
+  BAD=$(mktemp); printf 'x.invalid {\n\tnot_a_directive\n}\n' >"$BAD"; if check "$BAD" >/dev/null; then echo "Проверка пропустила заведомо битый файл — ей нельзя верить" >&2; exit 1; fi; rm -f "$BAD"
+  check "$NEW" >"$ROOT/caddy.log" || { tail -3 "$ROOT/caddy.log" >&2; echo "Новый адрес не прошёл проверку — Caddy не тронут" >&2; exit 1; }
+  rm -rf "$C"; WAS=$(sites); [ ! -f "$TO" ] || cp -p "$TO" "$ROOT/tutor.caddy.prev"; install -m 0644 "$NEW" "$TO"
+  back() { docker restart "$P" >/dev/null; for _ in $(seq 20); do sleep 2; [ "$(sites)" != "$WAS" ] || return 0; done; return 1; }
+  if back; then echo "Caddy: https://$LT_DOMAIN подключён, соседние сайты отвечают как прежде"; exit; fi
+  echo "Соседи отвечают не как прежде, возвращаю старый набор" >&2; diff <(echo "$WAS") <(sites) >&2 || true; if [ -f "$ROOT/tutor.caddy.prev" ]; then cp -p "$ROOT/tutor.caddy.prev" "$TO"; else rm -f "$TO"; fi; back || true; exit 1 ;;
 release) ;;
-*) sed -n 2,6p "$0"; exit 2 ;;
+*) sed -n 2,8p "$0"; exit 2 ;;
 esac
 
-read -r RAM _ < <(awk '/MemTotal/{t=$2} /MemAvailable/{a=$2} END{print int(a/1048576), int(t/1048576)}' /proc/meminfo); CPU=$(nproc)
-echo "Сервер: ядер $CPU, свободной памяти $RAM ГБ"; docker ps -q -f name='^lang-tutor$' | grep -q . || [ "$RAM" -ge "${LT_NEED:-4}" ] || { echo "Нужно хотя бы 4 ГБ свободной памяти: слух не поместится и заденет соседние сайты"; exit 1; }
-mkdir -p "$ROOT"/{data,models,backup}; chown 10010 "$ROOT/data"; chmod 700 "$ROOT/data"
+FREE=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo); DISK=$(df -m --output=avail / | tail -1 | tr -d ' '); OLD=$(docker inspect -f '{{.Config.Image}}' lang-tutor 2>/dev/null || true)
+echo "Сервер: ядер $(nproc), свободно памяти $FREE МБ, места $DISK МБ"
+[ -n "$OLD" ] || [ "$FREE" -ge "${LT_NEED:-1900}" ] || { echo "Нужно 1900 МБ свободной памяти: слух не поместится и заденет соседние сайты" >&2; exit 1; }
+[ "$DISK" -ge 3500 ] || { echo "Нужно 3,5 ГБ места: образ, модели и запас" >&2; exit 1; }
+mkdir -p "$ROOT"/{data,models,backup}; chown "$OWNER" "$ROOT/data"; chmod 700 "$ROOT/data"
 if [ -d "$SRC/.git" ]; then git -C "$SRC" fetch -q --depth 1 origin "$BRANCH"; git -C "$SRC" checkout -q -f FETCH_HEAD; else git clone -q --depth 1 -b "$BRANCH" "$REPO" "$SRC"; fi
-export COMMIT; COMMIT=$(git -C "$SRC" rev-parse HEAD); OLD=$(docker inspect -f '{{.Config.Image}}' lang-tutor 2>/dev/null || true)
-echo "Собираю ${COMMIT:0:7}"; TAG=${COMMIT:0:12} dc build -q
+export COMMIT; COMMIT=$(git -C "$SRC" rev-parse HEAD); NEW=${COMMIT:0:12}
+echo "Собираю ${COMMIT:0:7}"; TAG=$NEW dc build -q >/dev/null
 docker network inspect caddy-sites >/dev/null 2>&1 || docker network create caddy-sites >/dev/null
-echo "Модели: первый раз 2,2 ГБ"; docker run --rm -v "$ROOT/models:/app/models" -u 0 "lang-tutor:${COMMIT:0:12}" python tools/fetch.py --models
-[ -n "$OLD" ] && bash "$SRC/hosting/release.sh" backup
-up() { TAG=$1 dc up -d --no-build; for _ in $(seq 100); do [ "$(docker inspect -f '{{.State.Health.Status}}' lang-tutor)" = healthy ] && return 0; sleep 3; done; return 1; }
-if up "${COMMIT:0:12}"; then
-  docker exec lang-tutor python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8791/healthz').read().decode())"
-  docker images lang-tutor --format '{{.CreatedAt}}\t{{.Repository}}:{{.Tag}}' | sort -r | tail -n +4 | cut -f2 | xargs -r docker rmi >/dev/null || true; echo "Готово: https://$LT_DOMAIN"
+echo "Модели: первый раз 0,7 ГБ"; docker run --rm --memory 400m -v "$ROOT/models:/app/models" --tmpfs /app/out -u 0 "lang-tutor:$NEW" python tools/fetch.py --models
+[ -z "$OLD" ] || bash "$0" backup
+up() { TAG=$1 dc up -d --no-build --wait --wait-timeout 240; }
+if up "$NEW"; then
+  health; docker images lang-tutor --format '{{.CreatedAt}}\t{{.Repository}}:{{.Tag}}' | sort -r | tail -n +3 | cut -f2 | xargs -r docker rmi >/dev/null || true
+  # копия базы и записей — раз в сутки
+  printf '%s\n' '17 3 * * * root bash /srv/lang-tutor/release.sh backup >/srv/lang-tutor/backup.log 2>&1' >/etc/cron.d/lang-tutor; chmod 644 /etc/cron.d/lang-tutor; echo "Готово: https://$LT_DOMAIN"
 else
-  docker logs --tail 30 lang-tutor; [ -n "$OLD" ] && { echo "Не ожил, возвращаю $OLD"; up "${OLD#*:}"; }; exit 1
+  docker logs --tail 30 lang-tutor || true; [ -z "$OLD" ] || { echo "Не ожил, возвращаю $OLD"; up "${OLD#*:}"; }; exit 1
 fi
