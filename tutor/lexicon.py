@@ -2,7 +2,6 @@
 
 Быстрая модель предлагает нужное слово, а правила пропускают замену, только если оно есть в словаре и почти то же самое.
 """
-import asyncio
 import collections
 import re
 import unicodedata
@@ -10,7 +9,8 @@ from functools import lru_cache
 
 from . import MODELS, api, lang, models
 
-missed = collections.Counter()                       # сколько раз догадки не было: экзамен по этому видит, что его числам верить нельзя
+missed = collections.Counter()                       # сколько раз догадки не было: экзамен по этому видит, что числа недействительны
+LIMIT = 900                                          # сколько токенов на размышления и ответ
 WAIT = 2.2                                           # дольше разговор не держим: останется дословный текст
 # фразы для чтения вслух: в них есть все трудные звуки языка
 PHRASES = {"ru": ["Он звонит мне каждый день.", "Мышка бежит домой, а кошка спит.", "Жук сидит на большом жёлтом листе.", "Цапля стоит в холодной воде.", "Моя мать купила новую щётку.", "Город большой, но красивый.", "Включи, пожалуйста, свет в коридоре.",
@@ -92,9 +92,9 @@ def accept(text: str, new: str, code: str) -> str:
     return explain(text, new, code)[0]
 
 
-async def propose(http, text: str, code: str, model: str | None = None) -> str:
+async def propose(http, text: str, code: str, model: str | None = None, think: bool = True) -> str:
     model = models.pick("guess", model)
-    q = {"model": model, "messages": [{"role": "user", "content": ASK.format(t=text, s=SAMPLES[code])}], "max_tokens": 500, "reasoning": {"effort": "low"}, "usage": {"include": True}, **api.terms(model)}
+    q = {"model": model, "messages": [{"role": "user", "content": ASK.format(t=text, s=SAMPLES[code])}], "max_tokens": LIMIT, "reasoning": {"effort": "low"} if think else models.quiet(model), "usage": {"include": True}, **api.terms(model)}
     r = await http.post(api.URL + "/chat/completions", headers=api.headers(), json=q)
     if r.status_code != 200:
         raise api.failed("Догадка", models.OR, r.status_code, r.text)
@@ -103,7 +103,6 @@ async def propose(http, text: str, code: str, model: str | None = None) -> str:
 
 
 async def restore(http, text: str, code: str, wait: float = WAIT, model: str | None = None) -> str:
-    try:
-        return accept(text, await asyncio.wait_for(propose(http, text, code, model), wait), code)
-    except Exception as e:                            # опоздала или не ответила — обойдёмся без догадки
-        missed["опоздала" if isinstance(e, TimeoutError) else "сбой"] += 1; return text
+    """Что ученик имел в виду; не успели узнать — его слова как есть."""
+    got = await api.soonest(lambda think: propose(http, text, code, model, think), wait); missed["нет ответа"] += not got
+    return accept(text, got or text, code)

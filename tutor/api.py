@@ -162,3 +162,19 @@ async def reply(http, models: list[str], messages: list, wait: float = 4, dear=l
         if said:                                      # начатый ответ другой моделью не продолжаем
             return
     raise err if isinstance(err, RuntimeError) else RuntimeError(f"Собеседник не ответил: {'слишком долго молчит' if isinstance(err, TimeoutError) else err or 'пустой ответ'}")
+
+
+async def soonest(ask, wait: float) -> str:
+    """Один вопрос сразу дважды: с размышлением — точнее, без него — за полсекунды.
+    Первый ответ в каждом пятом случае опаздывает или обрывается пустым, тогда берём второй. Не успели оба — пустая строка."""
+    quick = asyncio.create_task(ask(False)); got = ""
+    try:
+        got = await asyncio.wait_for(ask(True), wait)
+    except Exception:
+        pass
+    try:
+        return got or await asyncio.wait_for(quick, .3)
+    except Exception:
+        return ""
+    finally:
+        quick.cancel()

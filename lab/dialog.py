@@ -52,7 +52,7 @@ async def talk(h, c, who, a):
         seen = [{"role": "system", "content": sys_ + "\nВы разыгрываете сценку. " + coach.SCENES[a.scene]["place"] + ". Твоя задача: " + coach.SCENES[a.scene]["task"] + "."}, {"role": "user", "content": said}]; said = await ask(h, STUDENT, seen, temperature=.9)
     for i in range(a.turns):
         seen.append({"role": "assistant", "content": said}); raw = await noisy(h, said, c, rng) if who == "плохо слышно" else said
-        t0 = time.time(); text = await lexicon.restore(h, raw, c, 9); t1 = time.time(); full, first = "", None
+        text = await lexicon.restore(h, raw, c, 9); t1 = time.time(); full, first = "", None
         async for x in api.reply(h, [m, models.SPARE], les.messages(text, "A1" if who == "новичок" else "A2", scene=scene), wait=12):
             full += x; first = first or (time.time() - t1 if re.search(r"[.!?…]\s|#", full) else None)
         ans, _, tail = full.partition("###"); ans = ans.replace("#", "").strip(); scene = None if coach.EXIT in ans else scene; ans = ans.replace(coach.EXIT, ""); les.remember(text, ans)

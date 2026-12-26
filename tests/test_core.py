@@ -96,6 +96,13 @@ def test_lesson_corrects_then_praises():
     assert le.judge(dict(words=[dict(text="звонит", verdict="ok", stress=None, phones=[])]), [], "drill")[0] in coach.GOOD["ru"]
 
 
+@pytest.mark.parametrize("slow, thought, want", [(0, "точный", "точный"), (0, "", "быстрый"), (9, "точный", "быстрый")])
+def test_quick_guess_covers_late_and_empty(slow, thought, want):
+    async def ask(think):
+        await asyncio.sleep(slow if think else 0); return thought if think else "быстрый"
+    assert asyncio.run(api.soonest(ask, .1)) == want
+
+
 def test_little_words_are_forgiven():
     """«Что» и «jsem» в живой речи глотают и носители: та же ошибка в них весит меньше, а ударение — столько же."""
     p = dict(want="ʂ", heard="s", verdict="error", kind="sound", score=9, bad=82, start=0, end=.1)

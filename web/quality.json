@@ -160,12 +160,12 @@
    "why": "«Praga» → «Praha»: такого слова нет, а похожее есть"
   },
   "intent": {
-   "back": 69,
+   "back": 78,
    "clean": 84,
-   "n": 35,
-   "sec": 0.8,
-   "spoiled": 1,
-   "usd1000": 0.28
+   "n": 36,
+   "sec": 1.0,
+   "spoiled": 2,
+   "usd1000": 0.11
   },
   "length": {
    "long": 97,
@@ -253,12 +253,12 @@
  "models": {
   "guess": {
    "deepseek/deepseek-v4.1-flash-1214": {
-    "cs": 72,
-    "ru": 68,
-    "sec": 1.2,
-    "spoiled_cs": 1,
+    "cs": 78,
+    "ru": 71,
+    "sec": 1.0,
+    "spoiled_cs": 2,
     "spoiled_ru": 0,
-    "usd1000": 0.125
+    "usd1000": 0.14
    },
    "google/gemini-3.5-flash-lite": {
     "cs": 61,
@@ -540,10 +540,10 @@
   "intent": {
    "back": 71,
    "clean": 82,
-   "n": 42,
-   "sec": 0.6,
+   "n": 41,
+   "sec": 0.7,
    "spoiled": 0,
-   "usd1000": 0.38
+   "usd1000": 0.09
   },
   "stress": {
    "natives": 97.6,
@@ -656,8 +656,8 @@
  "uk": {
   "ear": {
    "носители": [
-    99.9,
-    99.9
+    13.3,
+    10.5
    ]
   }
  }

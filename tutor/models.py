@@ -78,6 +78,11 @@ def split(name: str | None) -> tuple[str, str]:
     a, _, b = (name or "").partition("@"); return a, b
 
 
+def quiet(m: str) -> dict:
+    """Отвечать сразу, без размышлений; Gemini их не выключает — ей самый малый уровень."""
+    return {"effort": "minimal"} if "gemini" in m else {"enabled": False}
+
+
 def pick(stage: str, name: str | None) -> str:
     """Выбранная на странице модель, а если такой нет — рекомендуемая."""
     a, _ = split(name)

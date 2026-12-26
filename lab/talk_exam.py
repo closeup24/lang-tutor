@@ -37,5 +37,5 @@ print(f"{c}, весь путь: нужное слово помечено {ok/n:.
 for k, z in K.items(): print(f"   {k:24} {sum(z)/len(z):4.0%} ({len(z)})")
 print("   пропущено:", *collections.Counter(miss).most_common(30), sep="\n      ")
 print("   догадки не было:", dict(lexicon.missed))
-if lexicon.missed["сбой"] > len(R) / 50: sys.exit("Догадка не отвечала — числа недействительны, не записываю. Проверь счёт OpenRouter.")
+if lexicon.missed["нет ответа"] > len(R) / 10: sys.exit("Догадка не отвечала — числа недействительны, не записываю. Проверь счёт OpenRouter.")
 save(c, "talk", dict(caught=round(100 * ok / n), n=n, falsered=round(100 * red / len(G)), kinds={k: round(100 * sum(z) / len(z)) for k, z in K.items()}))

@@ -128,7 +128,7 @@ async function start() {
     [C, Q] = await Promise.all([api("api/config"), fetch("quality.json").then(r => r.ok ? r.json() : {}).catch(() => ({}))]); await enter();
   } catch (e) {
     $("#dock").hidden = $("#top").hidden = true; addEventListener("online", () => location.reload()); document.body.dataset.ready = 1;
-    fill($("#hero"), h("h1", {}, "Нет связи"), h("p", {}, "Репетитор слушает и думает на сервере, поэтому без сети не разговаривает. Появится связь — откроюсь сам."), h("p", "dim", e.message + "."), h("button", { class: "main", onclick: () => location.reload() }, "Попробовать снова")); return;
+    fill($("#hero"), h("h1", {}, "Нет связи"), h("p", {}, "Репетитор слушает и думает на сервере, поэтому без сети не разговаривает. Появится связь — откроюсь сам."), e.message !== "Нет связи с сервером" && h("p", "dim", e.message), h("button", { class: "main", onclick: () => location.reload() }, "Попробовать снова")); return;
   }
   $("#call").onclick = call; $("#fixes").onclick = summary; $("#pair").onclick = pairSheet; $("#addword").onclick = () => addSheet(); state("off"); route(); document.body.dataset.ready = 1;
 }
