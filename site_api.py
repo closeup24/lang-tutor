@@ -4,12 +4,13 @@ import io
 import json
 import re
 import time
+import traceback
 
 import numpy as np
 import soundfile as sf
 from aiohttp import web
 
-from tutor import LANGS, NATIVE, api, cards, coach, commands, lexicon, models, scores, speech, store
+from tutor import LANGS, NATIVE, api, cards, coach, commands, drills, lexicon, models, scores, speech, store
 
 R = web.RouteTableDef()
 COOKIE = "lt"
@@ -242,6 +243,36 @@ async def stats(req):
     return ok(d)
 
 
+# ---------- тренировка звуков ----------
+@R.get("/api/today")
+async def today(req):
+    return ok(await run(drills.today, pair(req)))
+
+
+@R.get("/api/drill")
+async def drill_board(req):
+    return ok(clean=drills.CLEAN, sounds=await run(drills.board, pair(req)))
+
+
+@R.get("/api/drill/{id}")
+async def drill(req):
+    return ok(await run(drills.details, pair(req), req.match_info["id"], req.query.get("word", "")[:60]))
+
+
+@R.post("/api/drill/{id}/ear")
+async def drill_ear(req):
+    """«На слух»: угадал ли, какое из двух слов прозвучало."""
+    f = pair(req); d = await req.json()
+    if req.match_info["id"] not in drills.book(f["target"]):
+        raise FileNotFoundError(req.match_info["id"])
+    store.hear(f, req.match_info["id"], bool(d["right"])); return ok()
+
+
+@R.get("/api/then")
+async def then(req):
+    return ok(await run(drills.then, pair(req)))
+
+
 # ---------- журнал ----------
 @R.get("/api/journal")
 async def journal(req):
@@ -312,7 +343,7 @@ async def door(req, handler):
     except (json.JSONDecodeError, KeyError, ValueError, TypeError) as e:
         if req.method == "GET":
             raise
-        raise web.HTTPBadRequest(text=f"Запрос не разобрать: {type(e).__name__}")
+        traceback.print_exception(e); raise web.HTTPBadRequest(text="Запрос не разобрать")
 
 
 assert set(coach.SPEAK) == set(LANGS) and set(NATIVE) <= set(LANGS)

@@ -1,6 +1,7 @@
 """Хранилище: люди, приглашения, ключи, папки по паре языков, слова, реплики и записи голоса. Всё в data/tutor.sqlite3 и data/voice/.
 
 python -m tutor.store invite [admin]    ссылка-приглашение (одноразовая, на трое суток); первому человеку на сайте — admin
+python -m tutor.store keys              ключи хозяина сайта, JSON на вводе; хозяин ещё не зашёл — подождут его (зовёт hosting/deploy.ps1 -Keys)
 python -m tutor.store export            все беседы одним текстом для разбора агентом: out/journal.md
 python -m tutor.store backup <файл>     согласованная копия базы (записи голоса копируй папкой data/voice)
 """
@@ -34,6 +35,8 @@ create table if not exists word(id integer primary key, folder int, text text, k
 create table if not exists turn(id integer primary key, folder int, talk text, n int, at int, key text default '', score int, file text, data text);
 create table if not exists mark(turn int, what text, word text default '', on_ int default 1, at int, primary key(turn, what, word));
 create table if not exists sound(folder int, want text, heard text, n int default 0, primary key(folder, want, heard));
+create table if not exists skill(folder int, sound text, level real, n int default 0, best int, tries int default 0, step int default 0, due int default 0, at int, primary key(folder, sound));
+create table if not exists hearing(folder int, sound text, n int default 0, rate real, at int, primary key(folder, sound));
 create index if not exists turn_talk on turn(folder, talk, n);
 create index if not exists turn_key on turn(folder, at);
 """
@@ -127,6 +130,8 @@ def join(token: str, name: str, password: str) -> str:
             raise Refused("Такое имя уже занято")
         u = put("insert into user(name,key,pass,admin,at) values(?,?,?,?,?)", name, name.casefold(), p, r["admin"], int(time.time()))
         put("update invite set used=? where hash=?", u, r["hash"])
+        if r["admin"]:
+            put("update secret set user=? where user=0", u)       # ключи, которые прислали до первого входа
     return session(u)
 
 
@@ -185,6 +190,14 @@ def set_key(user: int, name: str, value: str):
     if name == "AZURE_SPEECH_REGION" and not re.fullmatch(r"[a-z][a-z0-9]{2,29}", v):
         raise Refused("Регион — одно слово латиницей, например northeurope")      # он попадает в адрес запроса: чужой адрес сюда не вписать
     put("insert into secret values(?,?,?) on conflict(user,name) do update set value=excluded.value", user, name, _box().encrypt(v.encode()))
+
+
+def deliver(new: dict) -> str:
+    """Ключи с компьютера хозяина. Значений не печатаем."""
+    u = one("select id,name from user where admin=1 and off=0 order by id") or dict(id=0, name="")
+    for k, v in new.items():
+        set_key(u["id"], k, str(v))
+    return f"Ключей: {len(new)}. " + (f"Они у «{u['name']}»" if u["id"] else "Подождут первого входа хозяина")
 
 
 def wallet(user: int) -> dict[str, str]:
@@ -262,7 +275,7 @@ def read(f: dict, talk: str) -> list[dict]:
 def talks(f: dict) -> list[dict]:
     """Все беседы, свежие сверху."""
     out = q("""select talk id, min(at) at, count(file) n, round(sum(json_extract(data,'$.usd')),4) usd, round(avg(score)) score, group_concat(distinct json_extract(data,'$.mode')) modes,
-                 (select count(*) from mark join turn t on t.id=mark.turn where t.folder=turn.folder and t.talk=turn.talk and on_=1) marks from turn where folder=? and talk not like 'card%' group by talk order by min(at) desc""", f["id"])
+                 (select count(*) from mark join turn t on t.id=mark.turn where t.folder=turn.folder and t.talk=turn.talk and on_=1) marks from turn where folder=? and talk not like 'card-%' and talk not like 'drill-%' group by talk order by min(at) desc""", f["id"])
     first = {x["talk"]: x["t"] for x in q("select talk, json_extract(data,'$.heard') t, min(n) from turn where folder=? and file is not null group by talk", f["id"])}
     return [x | dict(first=first.get(x["id"]) or "", modes=(x["modes"] or "").split(",")) for x in out]
 
@@ -385,6 +398,48 @@ def habits(f: dict) -> dict[str, tuple[int, int, dict]]:
     return out
 
 
+# ---------- звуки: насколько каждый освоен ----------
+def learn(f: dict, levels: dict[str, list[int]], drill: str = ""):
+    """Уровень звука — скользящее среднее: разговор двигает его понемногу, тренировка (drill) — заметно. Вышло — спросим через день, три, неделю; не вышло — завтра."""
+    now = int(time.time())
+    with together():
+        for k, z in levels.items():
+            x = one("select * from skill where folder=? and sound=?", f["id"], k) or dict(level=None, n=0, best=None, tries=0, step=0, due=now); lv, n = x["level"], x["n"]
+            for v in z:
+                lv = v if lv is None else lv + max(.35 if k == drill else .08, 1 / (n + 1)) * (v - lv); n += 1
+            if k == drill:
+                x["best"], x["tries"], got = max(z + [x["best"] or 0]), x["tries"] + 1, min(z) >= 75
+                if not got:
+                    x["step"], x["due"] = 0, now + DAY
+                elif x["due"] - now < DAY / 2:
+                    x["step"] = min(len(STEPS) - 1, x["step"] + 1); x["due"] = now + STEPS[x["step"]] * DAY
+            put("insert or replace into skill values(?,?,?,?,?,?,?,?,?)", f["id"], k, lv, n, x["best"], x["tries"], x["step"], x["due"], now)
+
+
+def sounds(f: dict) -> dict[str, dict]:
+    return {x["sound"]: x for x in q("select * from skill where folder=?", f["id"])}
+
+
+def hear(f: dict, sound: str, right: bool):
+    """Ответ в упражнении «На слух». rate — доля верных, свежие весят больше."""
+    x = one("select n, rate from hearing where folder=? and sound=?", f["id"], sound) or dict(n=0, rate=0.0); n = x["n"] + 1
+    put("insert or replace into hearing values(?,?,?,?,?)", f["id"], sound, n, x["rate"] + max(.15, 1 / n) * (right - x["rate"]), int(time.time()))
+
+
+def hearing(f: dict, sound: str) -> dict | None:
+    return one("select n, round(rate * 100) rate from hearing where folder=? and sound=?", f["id"], sound)
+
+
+def takes(f: dict, sound: str = "", last: int = 12) -> list[dict]:
+    """Попытки в тренировке, старые сначала: одного звука или всех."""
+    return q("select * from (select id turn, at, json_extract(data,'$.drill') sound, json_extract(data,'$.text') text, json_extract(data,'$.level') level from turn where folder=? and talk like 'drill-%' and (?='' or json_extract(data,'$.drill')=?) order by at desc limit ?) order by at", f["id"], sound, sound, last)
+
+
+def slips(f: dict, days: int = 7) -> list[dict]:
+    """Недавние пометки разбора, свежие сначала: по ним решаем, чем заняться сегодня."""
+    return [i | dict(at=x["at"]) for x in q("select at, json_extract(data,'$.issues') z from turn where folder=? and at>? and score is not null order by at desc limit 200", f["id"], int(time.time()) - days * DAY) for i in json.loads(x["z"] or "[]")]
+
+
 # ---------- прежний журнал и выгрузка ----------
 def adopt(old: Path = DATA / "journal"):
     """Журнал первой версии (папки с turns.jsonl) переезжает в базу; сами папки остаются на месте."""
@@ -428,6 +483,8 @@ if __name__ == "__main__":
     if cmd == "invite":
         base = next((o.strip().rstrip("/") for o in os.environ.get("LT_ORIGINS", "").split(",") if o.strip()), "https://адрес-сайта")
         print(f"{base}/#join/{invite(None, admin='admin' in sys.argv)}")
+    elif cmd == "keys":
+        print(deliver({k: v for k, v in json.load(sys.stdin).items() if k in KEYS and v}))
     elif cmd == "backup" and len(sys.argv) == 3:
         with contextlib.closing(sqlite3.connect(sys.argv[2])) as to:
             db().backup(to); print("Копия готова:", to.execute("pragma quick_check").fetchone()[0])

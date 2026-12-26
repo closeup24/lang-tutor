@@ -269,6 +269,103 @@ def test_failure_in_plain_words():
     assert "кончились деньги" in str(api.failed("Голос", "OpenRouter", 402, "{…}")) and "ключ не подошёл" in str(api.failed("Голос", "Azure", 401, ""))
 
 
+def test_keys_wait_for_owner(base):
+    """Ключи, присланные до первого входа, достаются хозяину, а не первому попавшему."""
+    assert "Подождут" in base.deliver({"OPENROUTER_API_KEY": "sk-test"}) and "sk-test" not in base.deliver({"OPENROUTER_API_KEY": "sk-test"})
+    guest = base.who(base.join(base.invite(None), "Гость", "длинный пароль")); assert base.wallet(guest["id"]) == {}
+    boss = base.who(base.join(base.invite(None, admin=True), "Анна", "длинный пароль")); assert base.wallet(boss["id"]) == {"OPENROUTER_API_KEY": "sk-test"} and base.wallet(0) == {}
+    assert "Анна" in base.deliver({"AZURE_SPEECH_REGION": "northeurope"}) and len(base.wallet(boss["id"])) == 2
+
+
+# ---------- тренировка звуков ----------
+@pytest.mark.parametrize("code", LANGS)
+def test_drills_match_reading_rules(code):
+    """В каждом упражнении отмеченные буквы и правда звучат нужным звуком, пары на слух различаются, у каждого звука есть слог или слово и фраза."""
+    from tutor import drills
+    assert drills.check(code) == [] and len(drills.book(code)) >= 8 and all({"word", "phrase"} <= {x["kind"] for x in s["steps"]} for s in drills.book(code).values())
+
+
+def test_level_scale():
+    """Чистота: 75 — так говорят 97 носителей из 100; чем вероятнее другой звук, тем ниже."""
+    q = (-6, -3, 0, 2, 5); z = [assess.level(q, x) for x in (-9, -6, -3, 0, 2, 5, 9, 14, 99)]
+    assert z == [97, 97, 92, 84, 75, 55, 30, 5, 5]
+    a = object.__new__(assess.Assessor); a.lim = dict(th=1, word=dict(th=2)); assert [a.limits([["a"]] * n)["th"] for n in (1, 2, 3)] == [2, 2, 1]
+
+
+def told(*words):
+    """Разбор для тренировки: [(слово, [(звук, уровень, что послышалось)])]."""
+    return dict(issues=[], words=[dict(text=w, beat=None, stress=None, phones=[dict(want=p, heard=h or p, verdict="error" if h else "ok", kind="sound" if h else "", level=v, long=None, start=i / 10, end=i / 10 + .1) for i, (p, v, h) in enumerate(ps)]) for w, ps in words])
+
+
+def test_drill_judges_only_its_sound():
+    """Уровень — у отмеченного звука, подсказка — под то, что послышалось вместо него; сказано совсем другое — не судим."""
+    from tutor import drills
+    s = drills.book("cs")["ř"]; w = next(x for x in s["steps"] if x["kind"] == "word"); ps = cs.phonemize(w["text"])[0][1]; hit = drills.places("cs", s, w["text"], w["hits"])[0][1]
+    say = lambda v, h="", rest=95: drills.judge("cs", s, w["text"], told((w["text"], [(p, v if i == hit else rest, h if i == hit else "") for i, p in enumerate(ps)])))
+    good, bad = say(88), say(40, "ʒ"); assert good["got"] and good["level"] == 88 and not good["tip"] and not bad["got"] and bad["level"] == 40 and bad["letter"] == s["heard"]["ʒ"]["letter"] and bad["tip"] == s["heard"]["ʒ"]["tip"]
+    assert say(40, "ʒ", rest=10)["unsure"] and drills.judge("cs", s, w["text"], dict(words=[]))["unsure"]
+
+
+def test_drill_aims_at_usual_swaps():
+    """В тренировке звук сравнивают с его обычными подменами: общая мерка спорит, только если вышло совсем другое; «мил» вместо «мыл» — ошибка, а не «не расслышал»."""
+    from tutor import drills
+    s = drills.book("ru")["ы"]; g = drills.aim("ru", s, "мыл"); assert g["at"] == {(0, 1)} and set(g["to"]) == set(s["heard"]) and drills.aim("ru", next(x for x in drills.book("ru").values() if x["kind"] == "stress"), "мыл") is None
+    say = lambda own, near, side=95, h="ˈa": drills.judge("ru", s, "мыл", told(("мыл", [("m", side, "mʲ" if side < 50 else ""), ("ˈɨ", own, "" if own > 74 else h), ("ɫ" if "ɫ" in ru.PHONES else "l", 95, "")])) | dict(aim=[(0, 1, near, "ˈi")]))
+    assert say(95, 20)["heard"] == "ˈi" and not say(95, 20)["got"] and say(65, 90)["got"] and say(40, 90)["heard"] == "ˈa" and not say(5, 5, 5, "ˈi")["unsure"] and say(5, 5, 5)["unsure"]
+    a = object.__new__(assess.Assessor); a.at = {"i": 0, "ˈi": 1, "ˈɨ": 2, "ɨ": 3}; assert a.swaps("ˈɨ", ["i", "ɨ"]) == [0, 1]
+
+
+@pytest.mark.parametrize("code", LANGS)
+def test_any_issue_leads_to_a_drill(code):
+    """Какой бы ни была пометка — чужой звук, пропуск, долгота, слог ударения, — поиск тренировки не падает, а ударение ведёт к ударению."""
+    from tutor import drills
+    L = lang(code); word = L.phonemize(drills.book(code)[next(iter(drills.book(code)))]["steps"][1]["text"])[0][0]
+    for want in L.PHONES:
+        for heard in ["∅", *list(L.PHONES)[::7]]:
+            drills.of(code, dict(kind="missing" if heard == "∅" else "sound", want=want, heard=heard, word=word))
+    if L.STRESS:
+        assert drills.book(code)[drills.of(code, dict(kind="stress", want=2, heard=1, word=word))]["kind"] == "stress"
+
+
+def test_failure_in_plain_words(capsys):
+    """Своё сообщение — как есть, ошибка программы — простыми словами, а след остаётся в журнале сервера."""
+    from tutor import api
+    assert api.plain(RuntimeError("Нет ключа")) == "Нет ключа" and "Сбой" in api.plain(KeyError("i")) and "KeyError" in capsys.readouterr().err and "Связь" in api.plain(ConnectionError("x"))
+
+
+def test_drill_sound_of_two():
+    """«Ou» — один звук для ученика и два для слуха: судим оба, буквы на экране — одни."""
+    from tutor import drills
+    s = drills.book("cs")["ou"]; p = drills.places("cs", s, "koupit"); assert s["seq"] and [q[:2] for q in p] == [(0, 1), (0, 2)] and p[0][2] == p[1][2] == [1, 3]
+    assert drills.places("cs", s, "kopit") == [] and drills.of("cs", dict(kind="sound", want="u", heard="∅", word="koupit")) == "ou" and drills.of("cs", dict(kind="sound", want="o", heard="a", word="kopit")) != "ou"
+
+
+def test_skill_grows_and_comes_back(base):
+    """Чисто — звук вернётся через день, три, неделю; не вышло — завтра; разговор двигает уровень понемногу; «На слух» помнит долю верных."""
+    from tutor import drills
+    f = base.folder(base.owner()["id"], "ru", "cs"); days = lambda: round((base.sounds(f)["ř"]["due"] - base.time.time()) / base.DAY); ago = lambda: base.put("update skill set due=0")
+    base.learn(f, {"ř": [40]}, "ř"); assert days() == 1 and base.sounds(f)["ř"]["step"] == 0
+    base.learn(f, {"ř": [90]}, "ř"); x = base.sounds(f)["ř"]; assert 40 < x["level"] < 90 and (x["best"], x["tries"]) == (90, 2) and days() == 1
+    due = []
+    for _ in range(3):
+        ago(); base.learn(f, {"ř": [90]}, "ř"); due.append(days())
+    assert due == sorted(due) and due[-1] > due[0] and base.sounds(f)["ř"]["level"] > 75
+    lv = base.sounds(f)["ř"]["level"]; base.learn(f, {"ř": [20]}); assert 0 < lv - base.sounds(f)["ř"]["level"] < 25
+    ago(); base.learn(f, {"ř": [30]}, "ř"); assert days() == 1 and next(b for b in drills.board(f) if b["id"] == "ř")["level"] < 75
+    assert base.hearing(f, "ř") is None; [base.hear(f, "ř", r) for r in (True, False, True, True)]; h = base.hearing(f, "ř"); assert h["n"] == 4 and 50 < h["rate"] < 100
+    d = drills.details(f, "ř", "tři"); assert d["steps"][0]["text"] == "tři" and d["steps"][0]["hit"] == [1, 2] and d["hearing"]["n"] == 4 and drills.today(f)["sound"]["id"]
+
+
+@pytest.mark.parametrize("code", LANGS)
+def test_every_drill_has_a_voice(code):
+    """Образцы записаны заранее: без них тренировка молчит. Допускаем один пропуск из пятидесяти."""
+    from tutor import drills
+    need = [x["text"] for s in drills.book(code).values() for x in s["steps"]]; have = [drills.sample(code, t).exists() for t in need]
+    if not any(have):
+        pytest.skip("образцы не скачаны")
+    assert sum(have) / len(have) > .98
+
+
 @pytest.fixture(scope="module", params=["ru", "cs"])
 def results(request):
     import exam

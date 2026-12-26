@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import time
 import uuid
@@ -16,7 +17,7 @@ import soundfile as sf
 from aiohttp import web
 
 import site_api
-from tutor import NATIVE, ROOT, api, assess, audio, coach, commands, lang, lexicon, models, ready, recognizers, speech, store, which
+from tutor import NATIVE, ROOT, api, assess, audio, coach, commands, drills, lang, lexicon, models, ready, recognizers, speech, store, which
 
 PORT = int(os.environ.get("LT_PORT", 8791))
 A: dict[str, assess.Assessor] = {}
@@ -50,12 +51,15 @@ async def layers(wav):
         return await run(recognizers.pxeus().layers, wav)
 
 
-async def analyse(wav, text, code, f=None, folder=None):
+async def analyse(wav, text, code, f=None, folder=None, aim=None):
     if f is None:
         f = await layers(wav)
     async with GPU:
-        r = await run(lambda: A[code](wav, text, layers=f))
+        r = await run(lambda: A[code](wav, text, layers=f, aim=aim))
     r |= dict(id=uuid.uuid4().hex[:10], text=text, lang=code, issues=coach.personal(coach.issues(r, code), store.habits(folder) if folder else {}))
+    for i in r["issues"]:
+        if k := drills.of(code, i):
+            i["drill"] = k
     LAST[r["id"]] = dict(wav=wav, r=r, who=folder and folder["user"])
     for k in list(LAST)[:-200]:
         del LAST[k]
@@ -71,6 +75,8 @@ async def body_wav(req) -> np.ndarray:
     if b[:4] == b"RIFF":
         x = audio.load(b)
     else:                                             # файлу из сети разрешаем только сам звук: ни других файлов, ни адресов
+        if not shutil.which("ffmpeg"):
+            raise web.HTTPBadRequest(text="Здесь читают только WAV: для других форматов нужна программа ffmpeg")
         p = await asyncio.create_subprocess_exec("ffmpeg", "-loglevel", "error", "-protocol_whitelist", "pipe", "-i", "pipe:0", "-t", str(LONGEST + 1), "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1", stdin=-1, stdout=-1, stderr=-1)
         o, e = await p.communicate(b)
         if not o:
@@ -88,7 +94,29 @@ async def h_assess(req):
     r = await analyse(wav, text or await lexicon.restore(HTTP, got, code), code, f, fo); r |= dict(transcript=got, ms=round((time.time() - t) * 1000))
     if "card" in req.query and r["words"]:
         r["turn"] = (await run(store.add, fo, time.strftime("card-%Y-%m-%d"), dict(mode="card", heard=text, text=text, issues=r["issues"], result=r, said="", ms={}), wav))[2]
+        await run(store.learn, fo, drills.levels(code, r))
     return web.json_response(r)
+
+
+async def h_drill(req):
+    """Попытка в тренировке: насколько чисто вышел один звук и что изменить. Облако не нужно."""
+    code = code_of(req); fo = site_api.pair(req); s = drills.book(code).get(req.match_info["id"]); text = req.query.get("text", "").strip()[:200]; t0 = time.time()
+    if not s or not text:
+        raise web.HTTPNotFound(text="Такого упражнения нет")
+    r = await analyse(await body_wav(req), text, code, None, fo, drills.aim(code, s, text)); d = drills.judge(code, s, text, r) if r["words"] else drills.NOTHING
+    if not d["unsure"]:
+        d |= dict(turn=(await run(store.add, fo, time.strftime("drill-%Y-%m-%d"), dict(mode="sound", drill=s["id"], level=d["level"], heard=text, text=text, issues=r["issues"], result=r, said="", ms={}), LAST[r["id"]]["wav"]))[2])
+        await run(store.learn, fo, drills.levels(code, r) | {s["id"]: [d["level"]]}, s["id"])
+    return web.json_response(d | dict(ms=round((time.time() - t0) * 1000)))
+
+
+async def h_sample(req):
+    """Готовый образец для тренировки: голоса записаны заранее, ключи не нужны."""
+    f = drills.sample(code_of(req), req.query.get("text", ""), int(req.query.get("v", 0)), "slow" in req.query and req.query["slow"] != "0")
+    if not f.exists():
+        return web.Response(status=204)                # записаны только слова упражнений; остальные читает синтез
+    x, sr = await run(sf.read, str(f), -1, 0, None, "float32")
+    return web.Response(body=audio.wav_bytes(x, sr), content_type="audio/wav", headers={"Cache-Control": "private, max-age=604800"})
 
 
 async def h_second(req):
@@ -144,7 +172,7 @@ async def h_turn(req):
         s = CUT.split(les.hist[-1]["content"])[:int(q["cut"])]
         les.hist[-1]["content"] = (" ".join(s) + " …(перебит)") if s else "…(перебит)"
     res = web.StreamResponse(headers={"Content-Type": "application/x-ndjson", "Cache-Control": "no-store"}); await res.prepare(req)
-    lock = asyncio.Lock(); jobs = []; lines = []; finished = asyncio.Event()
+    lock = asyncio.Lock(); jobs = []; lines = asyncio.Queue()
 
     async def send(**k):
         async with lock:
@@ -166,19 +194,15 @@ async def h_turn(req):
 
     def say(s):
         if s := s.strip():
-            o = asyncio.Queue(); lines.append((s, o)); job(voicer(s, o))
+            o = asyncio.Queue(); lines.put_nowait((s, o)); job(voicer(s, o))
 
-    async def player():                                                # звук предложений — строго по порядку
+    async def player():                                                # звук предложений — строго по порядку; None — предложений больше не будет
         i = 0
-        while True:
-            while i >= len(lines):
-                if finished.is_set():
-                    return
-                await asyncio.sleep(.01)
-            s, o = lines[i]; first = True
+        while line := await lines.get():
+            s, o = line; first = True
             while (x := await o.get()) is not None:
                 if isinstance(x, Exception):
-                    await send(t="error", text=str(x)); continue
+                    await send(t="error", text=api.plain(x)); continue
                 mark("первый звук"); await send(t="audio", i=i, sr=x[0], text=s if first else None, pcm=base64.b64encode(x[1]).decode()); first = False
             i += 1
 
@@ -215,6 +239,8 @@ async def h_turn(req):
             return {}
         les.talk, n, k = await run(store.add, fo, les.talk, dict(lang=code, mode=now["mode"], pick=now["pick"], rate=now["rate"], level=lv, heard=heard, text=text, issues=seen.get("issues", []), result=seen, set=new, said=aloud(), fix=len(fix), notes=tail,
                                 models=dict(stt=models.pick("stt", q.get("stt")), guess=models.pick("guess", q.get("guess")), talk=model, voice=me[0]), ms=tm, usd=round(cost["usd"], 6)), wav, q.get("sid", "x"))
+        if seen.get("words"):
+            await run(store.learn, fo, drills.levels(code, seen))
         return dict(talk=les.talk, n=n, turn=k)
     try:
         pl = job(player()); stop = False; late = None
@@ -249,7 +275,11 @@ async def h_turn(req):
                 ask(text)
             if not d and not foreign:                                  # в просьбе и в чужом языке произношение не судим
                 async def judge():
-                    r = await analyse(wav, text, code, await f, fo); mark("разбор"); seen.update(r); await send(t="assess", data=r)
+                    try:
+                        r = await analyse(wav, text, code, await f, fo)
+                    except Exception as e:                     # без разбора беседа всё равно идёт дальше
+                        await send(t="error", text="Разбор не вышел. " + api.plain(e)); return "", False
+                    mark("разбор"); seen.update(r); await send(t="assess", data=r)
                     return les.judge(r, r["issues"], now["mode"], now["pick"])
                 if now["mode"] in ("fix", "drill"):
                     fix, stop = await judge()
@@ -269,7 +299,7 @@ async def h_turn(req):
             say(x); said.append(x); slot["content"] = aloud().replace("\u0301", "")
         slot["content"] = aloud().replace("\u0301", "") or "…"
         await send(t="say", text=aloud(), fix=len(fix)); await send(t="notes", text=tail)
-        finished.set(); await pl
+        lines.put_nowait(None); await pl
         if late:
             await late
         mark("всё"); await send(t="done", ms=tm, usd=round(cost["usd"], 6), total=round(api.spent["usd"], 5), **await record())
@@ -280,8 +310,8 @@ async def h_turn(req):
     except Exception as e:
         try:                                           # собеседник не ответил, но поправка уже готова — пусть прозвучит
             if fix:
-                await send(t="say", text=fix, fix=len(fix)); finished.set(); await pl
-            await send(t="error", text=str(e)[:400]); await send(t="done", ms=tm, usd=round(cost["usd"], 6))
+                await send(t="say", text=fix, fix=len(fix)); lines.put_nowait(None); await pl
+            await send(t="error", text=api.plain(e)); await send(t="done", ms=tm, usd=round(cost["usd"], 6))
         except ConnectionResetError:
             pass
     finally:
@@ -329,7 +359,7 @@ async def h_try(req):
                 first = first or round((time.time() - t0) * 1000); p.append(c)
             return done(first=first, wav=base64.b64encode(audio.wav_bytes(np.frombuffer(b"".join(p), np.int16).astype(np.float32) / 32768, sr)).decode())
     except Exception as e:
-        raise web.HTTPBadGateway(text=str(e)[:300])
+        raise web.HTTPBadGateway(text=api.plain(e))
     raise web.HTTPNotFound()
 
 
@@ -396,7 +426,7 @@ async def start(app):
 sys.path.insert(0, str(ROOT / "lab"))
 DEMO = {c: demo_items(c) for c in ready()}
 app = web.Application(client_max_size=30 << 20, middlewares=[guard, site_api.door]); app.on_startup.append(start)
-app.add_routes([web.get("/", index), web.get("/healthz", healthz), web.get("/api/config", h_config), web.post("/api/assess", h_assess), web.get("/api/say", h_say), web.get("/api/wav/{id}", h_wav), web.get("/api/azure/{id}", h_azure), web.post("/api/second", h_second), web.get("/api/demo/{i}", h_demo), web.post("/api/turn", h_turn), web.post("/api/reset", h_reset),
+app.add_routes([web.get("/", index), web.get("/healthz", healthz), web.get("/api/config", h_config), web.post("/api/assess", h_assess), web.get("/api/say", h_say), web.get("/api/sample", h_sample), web.post("/api/drill/{id}", h_drill), web.get("/api/wav/{id}", h_wav), web.get("/api/azure/{id}", h_azure), web.post("/api/second", h_second), web.get("/api/demo/{i}", h_demo), web.post("/api/turn", h_turn), web.post("/api/reset", h_reset),
                 web.post("/api/keep", h_keep), web.post("/api/try/{stage}", h_try), web.get("/api/rating", h_rating), web.post("/api/rating", h_rating), *site_api.R, web.static("/", ROOT / "web")])
 if __name__ == "__main__":
     web.run_app(app, host=os.environ.get("LT_HOST", "127.0.0.1"), port=PORT, print=None)
