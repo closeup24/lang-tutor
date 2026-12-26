@@ -35,5 +35,4 @@ for ep in range(EP):
             for _ in range(3): s = random.randrange(max(1, d[1].shape[1] - 12)); x[i, :, s:s + random.randrange(1, 12)] = 0
         y = m(x); l = torch.nn.functional.ctc_loss(y.transpose(0, 1), torch.cat([torch.tensor(d[2]) for d in z]).to(DEV), torch.tensor([d[1].shape[1] for d in z]).to(DEV), torch.tensor([len(d[2]) for d in z]).to(DEV), zero_infinity=True)
         opt.zero_grad(); l.backward(); torch.nn.utils.clip_grad_norm_(m.parameters(), 1.); opt.step(); sch.step(); tot += l.item()
-    if ep in (0, 4, 9) or ep == EP - 1: r = test(m); print(ep + 1, f"{time.time()-t0:.0f} с, потеря {tot/(len(T)//B):.3f}; ошибок в звуках, % (в скобках — не считая {'ударения' if L.STRESS else 'долготы'}):", {k: f"{a} ({b})" for k, (a, b) in r.items()}, flush=True)
-torch.save(dict(sd=m.state_dict(), phones=L.PHONES), head_file(c)); save(c, "ear", r)
+    if ep in (0, 4, 9) or ep == EP - 1: r = test(m); print(ep + 1, f"{time.time()-t0:.0f} с, потеря {tot/(len(T)//B):.3f}; ошибок в звуках, % (в скобках — не считая {'ударения' if L.STRESS else 'долготы'}):", {k: f"{a} ({b})" for k, (a, b) in r.items()}, flush=True); torch.save(dict(sd=m.state_dict(), phones=L.PHONES), head_file(c)); save(c, "ear", r)

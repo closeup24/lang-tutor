@@ -1,7 +1,9 @@
 """Слух: звук 16 кГц → вероятности звуков по кадрам в 20 мс. Большая модель одна на все языки, у каждого языка свой маленький слой."""
+import ctypes
 import gc
 import json
 import os
+import sys
 from functools import lru_cache
 
 import numpy as np
@@ -39,8 +41,6 @@ class Pxeus:
     """PhoneticXEUS (CMU, 2026), 70+ языков. Код модели лежит рядом с весами и просмотрен 25.12.2026."""
 
     def __init__(self):
-        import sys
-
         from safetensors.torch import load_file
         d = MODELS / "pxeus_gpu"
         sys.path.insert(0, str(d))
@@ -53,7 +53,9 @@ class Pxeus:
         self.m = m.to(self.dev).eval()
         if self.dev == "cpu" and os.environ.get("LT_FULL") != "1":      # на процессоре веса по 8 бит: вдвое быстрее и вчетверо меньше памяти, ошибок столько же (lab/small.py)
             ctc, self.m.ctc = self.m.ctc, None; torch.ao.quantization.quantize_dynamic(self.m, {nn.Linear}, dtype=torch.qint8, inplace=True); self.m.ctc = ctc      # последний слой оставляем точным: его спрашивает raw()
-            gc.collect()                                   # иначе прежние веса так и лежат в памяти: 3 ГБ вместо 1
+            gc.collect()                                   # иначе прежние веса так и лежат в памяти: 3,4 ГБ вместо 1,2
+            if sys.platform == "linux":
+                ctypes.CDLL(None).malloc_trim(0)           # и освобождённое надо явно вернуть системе
         v = json.load(open(d / "ipa_vocab.json", encoding="utf8"))
         self.vocab = [k for k, _ in sorted(v.items(), key=lambda x: x[1])]
 

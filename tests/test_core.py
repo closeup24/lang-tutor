@@ -96,11 +96,18 @@ def test_lesson_corrects_then_praises():
     assert le.judge(dict(words=[dict(text="звонит", verdict="ok", stress=None, phones=[])]), [], "drill")[0] in coach.GOOD["ru"]
 
 
+def test_little_words_are_forgiven():
+    """«Что» и «jsem» в живой речи глотают и носители: та же ошибка в них весит меньше, а ударение — столько же."""
+    p = dict(want="ʂ", heard="s", verdict="error", kind="sound", score=9, bad=82, start=0, end=.1)
+    a, b = (coach.issues(fake(w, phones=[p]), "ru")[0]["bad"] for w in ("дом", "что"))
+    assert a - b == coach.EASE and set(coach.LITTLE) == set(LANGS)
+
+
 def test_modes_and_strictness():
     q = coach.issues(STRESS, "ru")
     assert all(coach.Lesson("ru").judge(STRESS, q, m, 3) == ("", False) for m in ("chat", "scene"))     # в беседе не перебиваем
     le = coach.Lesson("ru"); assert [bool(le.judge(STRESS, q, "fix", 1)[0]) for _ in range(6)] == [True, False, True, False, False, False]      # не подряд и одно слово не больше двух раз
-    assert [[bool(coach.Lesson("ru").judge(fake("дом"), sound(v, s), "fix", p)[0]) for p in range(4)] for v, s in (("error", 9), ("error", 5), ("error", 1), ("maybe", 9))] == [[1, 1, 1, 1], [0, 1, 1, 1], [0, 0, 1, 1], [0, 0, 0, 1]]
+    assert [[bool(coach.Lesson("ru").judge(fake("дом"), sound(v, s), "fix", p)[0]) for p in range(4)] for v, s in (("error", 9), ("error", 5), ("error", 3.5), ("maybe", 9))] == [[1, 1, 1, 1], [0, 1, 1, 1], [0, 0, 1, 1], [0, 0, 0, 1]]
 
 
 def test_dialog_moves():
