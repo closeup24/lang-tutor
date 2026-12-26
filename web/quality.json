@@ -256,6 +256,103 @@
     7.7,
     6.4
    ]
+  },
+  "exam": {
+   "kinds": {
+    "a и e": {
+     "caught": 100,
+     "n": 8,
+     "named": 100,
+     "word": 100
+    },
+    "th": {
+     "caught": 100,
+     "n": 13,
+     "named": 92,
+     "word": 100
+    },
+    "w и v": {
+     "caught": 100,
+     "n": 8,
+     "named": 100,
+     "word": 100
+    },
+    "долгий и краткий i": {
+     "caught": 100,
+     "n": 12,
+     "named": 100,
+     "word": 100
+    },
+    "другой согласный": {
+     "caught": 86,
+     "n": 7,
+     "named": 86,
+     "word": 86
+    },
+    "звонкость": {
+     "caught": 100,
+     "n": 10,
+     "named": 100,
+     "word": 100
+    }
+   },
+   "picks": [
+    [
+     76,
+     2
+    ],
+    [
+     83,
+     2
+    ],
+    [
+     86,
+     2
+    ],
+    [
+     98,
+     9
+    ]
+   ],
+   "total": {
+    "all": [
+     79,
+     76
+    ],
+    "caught": 98,
+    "falsered": 2,
+    "n": 58,
+    "nag": 1.0,
+    "named": 97,
+    "word": 98
+   },
+   "voices": {
+    "Kore": {
+     "falsered": 0,
+     "n": 14,
+     "word": 100
+    },
+    "Puck": {
+     "falsered": 8,
+     "n": 12,
+     "word": 100
+    },
+    "george": {
+     "falsered": 0,
+     "n": 15,
+     "word": 100
+    },
+    "sarah": {
+     "falsered": 0,
+     "n": 17,
+     "word": 94
+    }
+   }
+  },
+  "stress": {
+   "natives": 97.4,
+   "pseudo": null,
+   "words": 605
   }
  },
  "models": {
@@ -743,15 +840,15 @@
      "word": 90
     },
     "шипящие": {
-     "caught": 100,
-     "n": 6,
-     "named": 100,
-     "word": 100
+     "caught": 88,
+     "n": 8,
+     "named": 88,
+     "word": 88
     }
    },
    "picks": [
     [
-     38,
+     39,
      2
     ],
     [
@@ -759,12 +856,12 @@
      5
     ],
     [
-     69,
-     5
+     68,
+     7
     ],
     [
-     90,
-     29
+     89,
+     32
     ]
    ],
    "total": {
@@ -772,23 +869,23 @@
      70,
      70
     ],
-    "caught": 81,
-    "falsered": 12,
-    "n": 42,
-    "nag": 3.3,
-    "named": 76,
-    "word": 90
+    "caught": 80,
+    "falsered": 14,
+    "n": 44,
+    "nag": 3.6,
+    "named": 75,
+    "word": 89
    },
    "voices": {
     "Kore": {
-     "falsered": 33,
-     "n": 9,
-     "word": 78
+     "falsered": 40,
+     "n": 10,
+     "word": 80
     },
     "Puck": {
-     "falsered": 9,
-     "n": 11,
-     "word": 82
+     "falsered": 8,
+     "n": 12,
+     "word": 75
     },
     "george": {
      "falsered": 0,

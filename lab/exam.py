@@ -21,13 +21,13 @@ def flags(r): return [v for w in r["words"] for v in [p["verdict"] for p in w["p
 def blind(f):
     """Что слышит исходная PhoneticXEUS: без нашей настройки и без ожидаемого текста."""
     m = R.pxeus(); i = m.raw(f).argmax(-1); return [m.vocab[p] for p, q in zip(i, np.r_[-1, i[:-1]]) if p and p != q]
-FOLD = str.maketrans("ɨɔɑɐəʊʋɾ", "ɪoaaauvr")
+FOLD = str.maketrans("ɨɔɑɐəʊʋɾ", "ɪoaaauvr", "\u0361\u0303\u0334\u032fʰ")      # близкие знаки — одинаково, призвуки прочь
 def spoken(c, G, B, s):
     """Прочитал ли голос ошибку: в чешском верим на слово (долготу исходная модель не слышит), в русском две записи не должны звучать одинаково, в остальных нужный звук должен стать другим."""
     if c == "cs": return True
     if c == "ru": return blind(G) != blind(B)
     if s[4] == "*": return c != "uk"                  # украинский знак ударения голоса не читают
-    want = next(p for t, p in lang(c).phonemize(s[1]) if t.strip(".,!?¿¡") == s[3])[int(s[4])].strip("ˈ").translate(FOLD); heard = s[5].strip("ˈ").translate(FOLD); g, b = ([x.replace("͡", "").translate(FOLD) for x in blind(z)] for z in (G, B))
+    want = next(p for t, p in lang(c).phonemize(s[1]) if t.strip(".,!?¿¡") == s[3])[int(s[4])].strip("ˈ").translate(FOLD); heard = s[5].strip("ˈ").translate(FOLD); g, b = ("".join(blind(z)).translate(FOLD) for z in (G, B))
     return b.count(heard) > g.count(heard) or b.count(want) < g.count(want)
 def run(c, a=None):
     """[(случай, голос, разбор верной записи, разбор записи с ошибкой)], без пар, где голос сам исправил ошибку."""
