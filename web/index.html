@@ -3,43 +3,47 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <title>Репетитор</title>
-<meta name="description" content="Разговор голосом по-русски и по-чешски: репетитор слышит, как ты произносишь">
-<meta name="theme-color" content="#f3f5f9" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#0d1426" media="(prefers-color-scheme:dark)">
+<meta name="description" content="Разговор голосом на языке, который учишь: репетитор слышит, как ты произносишь">
+<meta name="theme-color" content="#eef3ef" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#0d1512" media="(prefers-color-scheme:dark)">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="style.css">
 
-<nav id="tabs" aria-label="Разделы">
-  <a href="#talk">Разговор</a><a href="#try">Проверь сам</a><a href="#how">Как работает</a><a href="#journal">Журнал</a>
-</nav>
+<header id="top">
+  <button id="pair" aria-label="Сменить языки"></button>
+  <nav id="tabs" aria-label="Разделы">
+    <a href="#talk"><svg viewBox="0 0 24 24"><path d="M4 11v2M8 7v10M12 4v16M16 8v8M20 11v2"/></svg>Разговор</a>
+    <a href="#words"><svg viewBox="0 0 24 24"><path d="M8 4h11v13H8zM5 7v13h11"/></svg>Слова</a>
+    <a href="#progress"><svg viewBox="0 0 24 24"><path d="M4 19h16M6 15l4-4 3 3 6-8"/></svg>Успехи</a>
+    <a href="#inside"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg>Устройство</a>
+  </nav>
+  <a id="me" href="#me" aria-label="Настройки и ключи"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/></svg></a>
+</header>
 
 <main id="talk">
-  <section id="hero">
-    <h1>Поговорим?</h1>
-    <p>Нажми на кнопку внизу и говори. Репетитор ответит голосом и услышит, как ты произносишь звуки и ставишь ударения.</p>
-    <div id="about"></div>
-  </section>
+  <section id="hero"></section>
   <div id="log" aria-live="polite"></div>
 </main>
 <footer id="dock">
-  <div id="modes"></div>
-  <div id="tune"></div>
+  <div id="chips"></div>
   <div id="deck">
-    <button id="fixes" class="side" hidden><b class="plate red">0</b><small>поправить</small></button>
-    <button id="call" aria-describedby="state">
-      <svg viewBox="0 0 100 100" aria-hidden="true"><circle class="rim" cx="50" cy="50" r="49"/><circle class="key" cx="50" cy="50" r="43.5"/><text x="50" y="80" text-anchor="middle">a</text>
-        <g class="mark"><circle class="ring" cx="50" cy="28" r="7.5"/><path class="caron" d="M38 20 L50 32 L62 20"/><path class="acute" d="M44 34 L56 18"/></g></svg>
-      <span class="sr">Начать разговор</span>
-    </button>
-    <button id="more" class="side"><b aria-hidden="true">•••</b><small>ещё</small></button>
+    <button id="fixes" class="side" hidden><b>0</b><small>поправить</small></button>
+    <button id="call" aria-describedby="state"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="rim" cx="50" cy="50" r="49"/><circle class="key" cx="50" cy="50" r="41"/><g class="bars"><path d="M34 44v12"/><path d="M42 36v28"/><path d="M50 28v44"/><path d="M58 36v28"/><path d="M66 44v12"/></g><rect class="stop" x="38" y="38" width="24" height="24" rx="5"/></svg><span class="sr">Начать разговор</span></button>
+    <button id="addword" class="side"><b aria-hidden="true">+</b><small>слово</small></button>
   </div>
   <p id="state" role="status">Начать разговор</p>
 </footer>
-
-<main id="try" hidden></main>
-<main id="how" hidden></main>
-<main id="journal" hidden></main>
+<main id="words" hidden></main>
+<main id="progress" hidden></main>
+<main id="inside" hidden></main>
+<main id="me-page" hidden></main>
+<main id="gate" hidden></main>
 <script src="vendor/ort.wasm.min.js"></script>
 <script src="vendor/bundle.min.js"></script>
-<script src="pages.js"></script>
-<script src="app.js"></script>
+<script src="core.js"></script>
+<script src="models.js"></script>
+<script src="talk.js"></script>
+<script src="words.js"></script>
+<script src="progress.js"></script>
+<script src="inside.js"></script>
+<script src="me.js"></script>
 </html>

@@ -1,0 +1,24 @@
+# Сайт репетитора за общим Caddy сервера. Запускает hosting/release.sh; наружу портов нет — только сеть caddy-sites.
+name: lang-tutor
+services:
+  app:
+    image: lang-tutor:${TAG:-latest}
+    build: {context: .., args: {COMMIT: "${COMMIT:-}"}}
+    container_name: lang-tutor
+    restart: unless-stopped
+    init: true
+    environment:
+      LT_ORIGINS: https://${LT_DOMAIN:?адрес сайта, например tutor.ouroboros.day}
+    volumes:
+      - ${LT_DATA:-/srv/lang-tutor/data}:/data
+      - ${LT_MODELS:-/srv/lang-tutor/models}:/app/models:ro
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,size=256m", "/app/out:rw,nosuid,size=64m,uid=10010"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${LT_MEMORY:-4g}
+    pids_limit: 300
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+    networks: [caddy-sites]
+networks:
+  caddy-sites: {external: true}

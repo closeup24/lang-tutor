@@ -45,13 +45,17 @@ _VOICELESS = set(_DEV.values()) - {"r̝̊"}
 
 
 @lru_cache
-def _backend(lang):
-    return EspeakBackend(lang, with_stress=False, language_switch="remove-flags", words_mismatch="ignore")
+def _backend(lang, stress=False):
+    return EspeakBackend(lang, with_stress=stress, language_switch="remove-flags", words_mismatch="ignore")
 
 
 @lru_cache(maxsize=50000)
 def espeak(text: str, lang: str = "cs") -> str:
     return _backend(lang).phonemize([text], separator=_SEP, strip=True)[0]
+
+
+def espeak_stress(text: str, lang: str) -> str:
+    return _backend(lang, True).phonemize([text], separator=_SEP, strip=True)[0]
 
 
 def words_of(text: str) -> list[str]:

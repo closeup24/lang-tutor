@@ -21,6 +21,11 @@ def wav_bytes(x: np.ndarray, sr: int = SR) -> bytes:
     return b.getvalue()
 
 
+def opus(x: np.ndarray, sr: int = SR) -> bytes:
+    """Речь для хранения: около 2 КБ за секунду вместо 32."""
+    b = io.BytesIO(); sf.write(b, x, sr, format="OGG", subtype="OPUS"); return b.getvalue()
+
+
 def digits(text: str, lang: str) -> str:
     """Числа — словами: распознавание пишет «25», а произнесено «двадцать пять»."""
     from num2words import num2words

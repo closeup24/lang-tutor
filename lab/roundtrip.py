@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, "lab")
 from feats import fleurs
 from report import save
-from tutor import OUT, api, assess, audio, synth
+from tutor import api, assess, audio, synth
 c = sys.argv[1]; N = int(sys.argv[2]) if len(sys.argv) > 2 else 24
 seen, T = set(), []
 for f, t, _, n in fleurs(c, "dev", 4, 12):

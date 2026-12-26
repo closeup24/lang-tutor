@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 sys.path.insert(0, "lab")
-from tutor import api, coach, commands, cs, lexicon, ru  # noqa: E402
+from tutor import LANGS, api, assess, coach, commands, cs, lang, lexicon, ru, speech  # noqa: E402
 
 CS = {"rozhodnutí": "r o z ɦ o d n u c iː", "tři": "t r̝̊ ɪ", "řeka": "r̝ ɛ k a", "hrad": "ɦ r a t", "děkuji": "ɟ ɛ k u j ɪ", "město": "m ɲ ɛ s t o", "politika": "p o l ɪ t ɪ k a",
       "chléb": "x l ɛː p", "kde": "ɡ d ɛ", "policie": "p o l ɪ ts ɪ j ɛ", "většina": "v j ɛ tʃ ɪ n a", "banka": "b a ŋ k a", "dívka": "ɟ iː f k a", "auto": "a u t o"}
@@ -83,8 +83,8 @@ def test_repeat_is_recognised():
     assert le.again("Мишка бежит домой") == "Мышка бежит домой." and le.again("мишка") == "Мышка" and le.again("Мишка живёт в лесу") is None
 
 
-STRESS = fake("звонит", stress=dict(want=2, heard=1, verdict="error", score=9))
-sound = lambda v, score, w="дом": coach.issues(fake(w, phones=[dict(want="d", heard="t", verdict=v, kind="sound", score=score, start=0, end=.1)]), "ru")
+STRESS = fake("звонит", stress=dict(want=2, heard=1, verdict="error", score=9, bad=85))
+sound = lambda v, score, w="дом": coach.issues(fake(w, phones=[dict(want="d", heard="t", verdict=v, kind="sound", score=score, bad=assess.severity(score, v), start=0, end=.1)]), "ru")
 
 
 def test_lesson_corrects_then_praises():
@@ -96,11 +96,43 @@ def test_lesson_corrects_then_praises():
     assert le.judge(dict(words=[dict(text="звонит", verdict="ok", stress=None, phones=[])]), [], "drill")[0] in coach.GOOD["ru"]
 
 
+@pytest.mark.parametrize("slow, thought, want", [(0, "точный", "точный"), (0, "", "быстрый"), (9, "точный", "быстрый")])
+def test_quick_guess_covers_late_and_empty(slow, thought, want):
+    async def ask(think):
+        await asyncio.sleep(slow if think else 0); return thought if think else "быстрый"
+    assert asyncio.run(api.soonest(ask, .1)) == want
+
+
+def test_second_opinion_reads_any_answer():
+    said = lambda t: speech.verdict(dict(choices=[dict(message=dict(content=t))]))
+    assert said('```json\n{"accuracy": 70, "word": "звонит", "heard": "звОнит"}\n```') == dict(word="звонит", heard="звОнит") and said('{"accuracy": 100, "word": null}')["word"] == ""
+    with pytest.raises(ValueError):
+        said("Всё верно!")
+
+
+def test_english_guess_compares_sounds_not_letters():
+    assert lexicon.accept("Close the door, it's called", "Close the door, it's cold", "en") == "Close the door, it's cold"
+    assert lexicon.accept("Close the door, it's called", "Close the door, it's windy", "en") == "Close the door, it's called"
+
+
+@pytest.mark.parametrize("code, text", [("ru", "Счастье, лёд и ружьё у подъезда"), ("uk", "Їжак ґаздує, дзвін і щастя під дощем"), ("cs", "Příliš žluťoučký kůň úpěl ďábelské ódy"), ("en", "Her number, water after dinner, the usual measure of a little boy"), ("es", "El niño pequeño llegó a Guadalajara con un perro y dos quesos")])
+def test_lawful_variants_are_known_sounds(code, text):
+    L = lang(code); known = {*L.PHONES, *L.FOLD, "∅"}; words = [p for _, p in L.phonemize(text)]
+    assert not {q for w, ps in enumerate(words) for i in range(len(ps)) for q in L.allowed(words, w, i)} - known
+
+
+def test_little_words_are_forgiven():
+    """«Что» и «jsem» в живой речи глотают и носители: та же ошибка в них весит меньше, а ударение — столько же."""
+    p = dict(want="ʂ", heard="s", verdict="error", kind="sound", score=9, bad=82, start=0, end=.1)
+    a, b = (coach.issues(fake(w, phones=[p]), "ru")[0]["bad"] for w in ("дом", "что"))
+    assert a - b == coach.EASE and set(coach.LITTLE) == set(LANGS)
+
+
 def test_modes_and_strictness():
     q = coach.issues(STRESS, "ru")
     assert all(coach.Lesson("ru").judge(STRESS, q, m, 3) == ("", False) for m in ("chat", "scene"))     # в беседе не перебиваем
     le = coach.Lesson("ru"); assert [bool(le.judge(STRESS, q, "fix", 1)[0]) for _ in range(6)] == [True, False, True, False, False, False]      # не подряд и одно слово не больше двух раз
-    assert [[bool(coach.Lesson("ru").judge(fake("дом"), sound(v, s), "fix", p)[0]) for p in range(4)] for v, s in (("error", 9), ("error", 5), ("error", 1), ("maybe", 9))] == [[1, 1, 1, 1], [0, 1, 1, 1], [0, 0, 1, 1], [0, 0, 0, 1]]
+    assert [[bool(coach.Lesson("ru").judge(fake("дом"), sound(v, s), "fix", p)[0]) for p in range(4)] for v, s in (("error", 9), ("error", 5), ("error", 3.5), ("maybe", 9))] == [[1, 1, 1, 1], [0, 1, 1, 1], [0, 0, 1, 1], [0, 0, 0, 1]]
 
 
 def test_dialog_moves():
@@ -123,23 +155,91 @@ def test_command_changes_only_what_differs():
     assert coach.done("ru", {"rate": -2}, now) == coach.DONE["ru"]["rate+"] and coach.done("ru", {}, now) == coach.DONE["ru"]["same"]
 
 
-def test_journal(tmp_path, monkeypatch):
-    """Беседа пишется и читается, отметку можно снять, чужой путь не проходит, удаляется только названная беседа (само удаление подменено)."""
+@pytest.fixture
+def base(tmp_path, monkeypatch):
+    """Чистое хранилище в отдельной папке."""
+    from tutor import store
+    monkeypatch.setattr(store, "HOME", tmp_path); monkeypatch.setattr(store, "_db", None); return store
+
+
+def heard(*words, bad=()):
+    """Готовый разбор фразы: слова по 0,5 с, у слов из bad — ошибка в первом звуке."""
+    w = [dict(text=t, score=40 if t in bad else 100, phones=[dict(want="h", heard="ɡ" if t in bad else "h", verdict="error" if t in bad else "ok", start=i / 2, end=i / 2 + .4)]) for i, t in enumerate(words)]
+    return dict(text=" ".join(words), words=w, score=round(sum(x["score"] for x in w) / len(w)), issues=[dict(i=i, word=t, text="нужно h", red=True, level=0) for i, t in enumerate(words) if t in bad])
+
+
+def test_journal(base, monkeypatch):
+    """Беседа пишется и читается, отметку можно снять, чужой путь и чужая папка не проходят, удаляется только названная беседа (само удаление подменено)."""
     import numpy as np
-    from tutor import journal
-    monkeypatch.setattr(journal, "DIR", tmp_path); gone = []; monkeypatch.setattr(journal.shutil, "rmtree", gone.append)
+    gone = []; monkeypatch.setattr(base.shutil, "rmtree", gone.append); u = base.owner()["id"]; f = base.folder(u, "ru", "cs"); other = base.folder(u, "ru", "en")
     row = dict(lang="cs", mode="fix", pick=1, heard="Praga je krásná.", text="Praha je krásná.", said="Má tam být h. Ahoj!", fix=14, ms={"всё": 1200}, usd=.004, models=dict(talk="a/b"), issues=[dict(word="Praha", text="нужно h", red=True, level=0)])
-    t, n = journal.add(None, "../../x", dict(row), np.zeros(1600, np.float32)); assert n == 1 and (tmp_path / t / "001.wav").exists()
-    assert journal.add(t, "x", dict(row))[1] == 2
+    t, n, i = base.add(f, None, dict(row), np.zeros(1600, np.float32), "../../x"); assert n == 1 and base.path(f, i).parent.parent.parent == base.HOME / "voice" / str(u)
+    j = base.add(f, t, dict(row))[2]
     for on in (True, False, True):
-        journal.write(t, dict(mark="не то", n=2, on=on))
-    journal.write(t, dict(mark="пропустил ошибку", n=1, word="je")); journal.write(t, dict(mark="пропустил ошибку", n=1, on=False))
-    assert [[m["mark"] for m in x["marks"]] for x in journal.read(t)] == [[], ["не то"]] and journal.talks()[0]["marks"] == 1
-    assert "!! не то" in journal.text(t) and "[Má tam být h.] Ahoj!" in journal.text(t)
-    for bad in ("..", "../x", "", "2026-12-26_1200_a/../b"):
+        base.mark(f, j, "не то", on=on)
+    base.mark(f, i, "пропустил ошибку", "je"); base.mark(f, i, "пропустил ошибку", "je", False)
+    assert [[m["mark"] for m in x["marks"]] for x in base.read(f, t)] == [[], ["не то"]] and base.talks(f)[0]["marks"] == 1
+    assert "!! не то" in base.text(f, t) and "[Má tam být h.] Ahoj!" in base.text(f, t)
+    for bad in (lambda: base.path(other, i), lambda: base.mark(other, i, "не то"), lambda: base.read(other, t), lambda: base.delete(f, "../x"), lambda: base.delete(f, "..")):
         with pytest.raises(FileNotFoundError):
-            journal.delete(bad) if bad else journal.folder(bad)
-    (tmp_path / "чужая папка").mkdir(); journal.delete(t); journal.delete(None); assert gone == [tmp_path / t] * 2
+            bad()
+    base.delete(other, None); assert not gone and base.talks(f)
+    base.delete(f, t); assert [g.name for g in gone] == [t] and not base.talks(f)
+
+
+def test_words_remember_every_take(base):
+    """Слово в любой форме и фраза находят все прошлые произнесения по порядку; карточка идёт по лесенке; у другой папки всё своё."""
+    u = base.owner()["id"]; f = base.folder(u, "ru", "cs"); other = base.folder(u, "ru", "en")
+    for at, r in ((100, heard("Praha", "je", "krásná", bad=["Praha"])), (200, heard("bydlím", "v", "Praze")), (300, heard("Praha", "je", "velká"))):
+        base.add(f, "a", dict(result=r, text=r["text"], usd=0), at=at)
+    w = base.add_word(f, " praha. "); base.tell(f, w["id"], dict(forms=["Praze"])); assert base.add_word(f, "Praha")["id"] == w["id"]
+    assert [(s, x["text"]) for _, s, x in base.said(f, "praha", ["Praze"])] == [(40, "Praha"), (100, "Praze"), (100, "Praha")]
+    assert [s for _, s, _ in base.said(f, "Praha je")] == [70, 100] and base.said(f, "raha") == []
+    z = base.words(f)[0]; assert (z["said"], z["first"], z["last"], z["ready"]) == (3, 40, 100, True)
+    assert [base.answer(f, w["id"], k)["step"] for k in (2, 2, 1, 0, 1)] == [1, 2, 2, 0, 1] and not base.words(f)[0]["ready"]
+    assert base.words(other) == [] and base.said(other, "Praha") == []
+    d = base.stats(f); assert d["words"][0]["text"] == "Praha" and (d["words"][0]["n"], d["words"][0]["bad"]) == (2, 1) and base.habits(f)["h"][:2] == (9, 1)
+
+
+def test_people(base):
+    """Вход только по одноразовому приглашению; отключённый и чужая сессия не проходят; ключи лежат зашифрованными."""
+    t = base.invite(None, admin=True); s = base.join(t, "Анна", "длинный пароль"); u = base.who(s); assert u["name"] == "Анна" and u["admin"]
+    for bad in (lambda: base.join(t, "Пётр", "длинный пароль"), lambda: base.join(base.invite(1), "анна", "длинный пароль"), lambda: base.join(base.invite(1), "Пётр", "коротко"), lambda: base.join(base.invite(1, days=-1), "Пётр", "длинный пароль"),
+                lambda: base.login("Анна", "не тот пароль"), lambda: base.login("Никто", "длинный пароль"), lambda: base.set_key(u["id"], "PATH", "x"), lambda: base.set_key(u["id"], "AZURE_SPEECH_REGION", "evil.example/#"), lambda: base.set_key(u["id"], "OPENROUTER_API_KEY", "два слова")):
+        with pytest.raises(base.Refused):
+            bad()
+    base.set_key(u["id"], "OPENROUTER_API_KEY", "sk-проверка".replace("проверка", "test")); assert base.wallet(u["id"]) == {"OPENROUTER_API_KEY": "sk-test"} and base.wallet(99) == {}
+    assert b"sk-test" not in b"".join(p.read_bytes() for p in base.HOME.glob("tutor.sqlite3*")) and s.encode() not in b"".join(p.read_bytes() for p in base.HOME.glob("tutor.sqlite3*"))
+    s2 = base.repass(u, "длинный пароль", "ещё длиннее пароль"); assert base.who(s) is None and base.who(s2) and base.who("") is None
+    base.put("update user set off=1 where id=?", u["id"]); assert base.who(s2) is None
+
+
+def test_site_never_spends_server_keys(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "server"); assert api.env("OPENROUTER_API_KEY") == "server"
+    monkeypatch.setenv("LT_SITE", "1"); assert api.env("OPENROUTER_API_KEY") is None
+    t = api.wallet.set({"OPENROUTER_API_KEY": "mine"}); assert api.env("OPENROUTER_API_KEY") == "mine"; api.wallet.reset(t)
+
+
+@pytest.mark.parametrize("t,native,target,want", [("А как это сказать?", "ru", "uk", "ru"), ("Добре, дякую", "ru", "uk", "uk"), ("Я не знаю, як це сказати", "uk", "ru", "uk"), ("Как будет собака?", "ru", "en", "ru"), ("What is собака", "ru", "en", "en"), ("Да", "ru", "ru", "ru")])
+def test_which_language(t, native, target, want):
+    """Говорить можно на обоих языках пары; поправляем только изучаемый."""
+    from tutor import which
+    assert which(t, native, target) == want
+
+
+@pytest.mark.parametrize("code", LANGS)
+def test_every_language_is_complete(code):
+    """У каждого языка есть фразы, указания, голоса; правила чтения дают только известные звуки."""
+    from tutor import lang, models
+    L = lang(code); known = {*L.PHONES, *L.FOLD}
+    assert all(k in coach.SPEAK for k in LANGS) and len(models.VOICES[code]) >= 6 and lexicon.SAMPLES[code] and all(code in getattr(coach, t) for t in ("OPEN", "AGAIN", "GOOD", "ALMOST", "DONE", "TIPS"))
+    assert {p for t in lexicon.PHRASES[code] for _, ps in L.phonemize(t) for p in ps} <= known
+
+
+def test_personal_strictness():
+    """Постоянная ошибка заметнее, случайная пометка в обычно верном звуке — слабее."""
+    q = lambda: [dict(want="h", heard="ɡ", kind="sound", bad=60, level=2)]
+    assert coach.personal(q(), {})[0]["bad"] == 60 and coach.personal(q(), {"h": (10, 5, {"ɡ": 5})})[0]["bad"] == 72 and coach.personal(q(), {"h": (100, 1, {"ɡ": 1})})[0]["bad"] == 48
 
 
 def test_models_page(monkeypatch):
@@ -151,6 +251,18 @@ def test_models_page(monkeypatch):
     p = models.page({"models": {"talk": {models.BEST["talk"]: dict(ru=8.6, usd1000=2.5, sec=1.4)}}}); t = {m["id"]: m for m in p["stages"]["talk"]}
     assert t[models.BEST["talk"]]["best"] and t[models.BEST["talk"]]["score"] == {"ru": 8.6} and round(t[models.BEST["talk"]]["hour"], 2) == .3 and not t["openai/gpt-6.2-sol"]["score"]
     assert not any(m["need"] for m in p["stages"]["stt"]); keys.clear(); assert all("OPENROUTER_API_KEY" in m["need"] for m in models.page({})["stages"]["talk"])
+
+
+def test_never_dear(monkeypatch):
+    """Любой запрос к текстовой модели — обычный тариф и потолок цены; у моделей с одной ценой потолок равен ей."""
+    from tutor import models
+    for m in [*models.TALK, *models.GUESS]:
+        t = api.terms(m); v = models.TALK.get(m) or models.GUESS[m]; p = t["provider"]["max_price"]
+        assert t["service_tier"] == "default" and t["provider"].get("sort") == "latency" and (p["prompt"], p["completion"]) == pytest.approx(tuple(1e6 * x for x in v.get("cap", v["usd"])))
+    monkeypatch.setattr(models, "sellers", lambda stage, m: [dict(tag="fast/fp8", inp=1e-6, out=2e-6)]); t = api.terms(models.BEST["talk"] + "@fast/fp8")
+    assert t["model"] == models.BEST["talk"] and t["provider"] == {"only": ["fast/fp8"], "max_price": {"prompt": 1, "completion": 2}}            # выбранный поставщик и не дороже показанного
+    src = "".join(open(f, encoding="utf8").read() for f in ("tutor/api.py", "tutor/lexicon.py", "tutor/commands.py", "tutor/cards.py", "lab/dialog.py")); assert src.count('/chat/completions"') == src.count("**terms(") + src.count("**api.terms(") == 6
+    assert isinstance(api.failed("Собеседник", "OpenRouter", 404, "No endpoints found that satisfy the max price for this request"), api.TooDear)
 
 
 def test_failure_in_plain_words():

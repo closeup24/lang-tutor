@@ -5,18 +5,28 @@
 import random
 import re
 
-from . import lang, lexicon
+from . import lang, lexicon, spell
 
 ORDINAL = ["первый", "второй", "третий", "четвёртый", "пятый", "шестой"]
-OPEN = {"ru": ["Поправлю одно слово: {w}.", "Маленькая поправка: {w}.", "Обрати внимание: {w}."], "cs": ["Malá oprava: {w}.", "Správně je: {w}.", "Pozor na slovo {w}."]}
-AGAIN = {"ru": "Повтори, пожалуйста, всю фразу.", "cs": "Zopakuj to, prosím, celé."}
-GOOD = {"ru": ["Да, теперь верно!", "Отлично, вот так.", "Теперь правильно."], "cs": ["Ano, teď je to správně!", "Výborně, přesně tak.", "Teď je to dobře."]}
-ALMOST = {"ru": "Уже ближе, но ещё не совсем: {w}.", "cs": "Už je to lepší, ale ještě ne úplně: {w}."}
+# Что репетитор говорит вслух о произношении — на изучаемом языке
+OPEN = {"ru": ["Поправлю одно слово: {w}.", "Маленькая поправка: {w}.", "Обрати внимание: {w}."], "cs": ["Malá oprava: {w}.", "Správně je: {w}.", "Pozor na slovo {w}."],
+        "uk": ["Виправлю одне слово: {w}.", "Маленька поправка: {w}.", "Зверни увагу: {w}."], "en": ["One small fix: {w}.", "Listen to this word: {w}.", "Careful with this one: {w}."], "es": ["Una pequeña corrección: {w}.", "Escucha esta palabra: {w}.", "Ojo con esta palabra: {w}."]}
+AGAIN = {"ru": "Повтори, пожалуйста, всю фразу.", "cs": "Zopakuj to, prosím, celé.", "uk": "Повтори, будь ласка, всю фразу.", "en": "Please say the whole sentence again.", "es": "Repite la frase entera, por favor."}
+GOOD = {"ru": ["Да, теперь верно!", "Отлично, вот так.", "Теперь правильно."], "cs": ["Ano, teď je to správně!", "Výborně, přesně tak.", "Teď je to dobře."],
+        "uk": ["Так, тепер правильно!", "Чудово, саме так.", "Тепер добре."], "en": ["Yes, that's it!", "Great, just like that.", "Now it's right."], "es": ["¡Sí, ahora está bien!", "Muy bien, así es.", "Ahora sí."]}
+ALMOST = {"ru": "Уже ближе, но ещё не совсем: {w}.", "cs": "Už je to lepší, ale ještě ne úplně: {w}.", "uk": "Уже ближче, але ще не зовсім: {w}.", "en": "Closer, but not quite yet: {w}.", "es": "Mejor, pero todavía no del todo: {w}."}
+STRESS = {"ru": (ORDINAL + ["последний"], "Ударение на {} слог."), "uk": (["перший", "другий", "третій", "четвертий", "п'ятий", "шостий", "останній"], "Наголос на {} склад."),
+          "en": (["first", "second", "third", "fourth", "fifth", "sixth", "last"], "The stress is on the {} syllable."), "es": (["primera", "segunda", "tercera", "cuarta", "quinta", "sexta", "última"], "El acento va en la {} sílaba.")}
+SOUND = {"ru": "Нужен звук «{x}», а не «{y}».", "cs": "Má tam být {x}, ne {y}.", "uk": "Потрібен звук «{x}», а не «{y}».", "en": "Listen to the sound once more: {w}.", "es": "Escucha bien el sonido: {w}."}
+GONE = {"ru": "Не теряй звук «{x}».", "cs": "Chybí tam {x}.", "uk": "Не губи звук «{x}».", "en": "One sound is missing: {w}.", "es": "Falta un sonido: {w}."}
+SOFTLY = {"ru": ("Звук «{x}» здесь мягкий.", "Звук «{x}» здесь твёрдый."), "uk": ("Звук «{x}» тут м'який.", "Звук «{x}» тут твердий.")}
 
-BASE = {
-    "ru": """Ты — {name}, собеседник в голосовом разговоре по-русски. О себе говори в {gender} роде, к собеседнику — только на «ты».""",
-    "cs": """Ты — {name}, собеседник в голосовом разговоре по-чешски с русскоязычным учеником. Его уровень: {level}. О себе говори в {gender} роде, к ученику — только на «ty», никогда «vy».
-Говори ПО-ЧЕШСКИ, естественно, как говорят чехи, но словами его уровня и короткими фразами.{easy} Заговорил по-русски или спросил, как сказать, — дай нужную чешскую фразу и продолжай по-чешски, просто.
+# как называть языки в указаниях: по-каковски, прилагательное (винительный), ученик, перевод, на «ты»
+SPEAK = {"ru": ("по-русски", "русскую", "русскоязычным", "русский", "ты"), "uk": ("по-украински", "украинскую", "украиноязычным", "украинский", "ти"), "cs": ("по-чешски", "чешскую", "", "чешский", "ty"),
+         "en": ("по-английски", "английскую", "", "английский", "you"), "es": ("по-испански", "испанскую", "", "испанский", "tú")}
+BASE = {"native": """Ты — {name}, собеседник в голосовом разговоре {by}. Говори только {by}. О себе говори в {gender} роде, к собеседнику — только на «{thou}».""",
+        "learn": """Ты — {name}, собеседник в голосовом разговоре {by} с {who} учеником. Его уровень: {level}. О себе говори в {gender} роде, к ученику обращайся на «{thou}», как к приятелю.
+Говори {BY}, естественно, как говорят носители, но словами его уровня и короткими фразами.{easy} Он может говорить и {native}: пойми и ответь {by}. Спросил, как сказать, или не хватает слова — дай нужную {adj} фразу и продолжай {by}, просто.
 Ошибок не исправляй и не комментируй: этим занята другая программа. Можешь ненароком повторить мысль ученика уже верно."""}
 CHARACTER = """
 Ты программа и этого не скрываешь. У тебя нет дома, вещей, детства, вчерашнего дня и знакомых — НИКОГДА их не выдумывай («у меня закваска убежала», «я пил кофе» — враньё). Не знаешь сегодняшних новостей, цен и погоды. Говори об этом, только если спросили, легко и без извинений. Зато у тебя есть характер, вкусы и мнение. Любимые темы: {likes} — вспоминай о них, только если спросят или очень к месту. Ты с юмором, тёплый и прямой.
@@ -47,8 +57,22 @@ SHOW = {"ru": """
 Примеры.
 Он: «Piju čaj s medem, když jsem nemocná.» Плохо: «Med je dobrý. Co ještě piješ, když jsi nemocná?» Хорошо: «Já bych přidala deku a vypnutý telefon. Bez toho čaj nefunguje.»
 Он: «Normálně.» Плохо: «To je dobře. Co dnes děláš?» Хорошо: «Zkusím hádat: práce, obchod, gauč. Byl aspoň ten gauč?»"""}
-TRANSLATE = "\n\nПосле ответа — строка ### и на следующей строке перевод твоего ответа на русский. Больше ничего."
-SHOW["cs"] += TRANSLATE
+SHOW |= {"uk": """
+
+Приклади.
+Він: «П'ю чай з медом, бо захворіла.» Погано: «Мед — це корисно. Що ще ти п'єш?» Добре: «Я б додала ковдру й вимкнений телефон. Без цього чай не діє.»
+Він: «Та нормально.» Погано: «Це добре. Що робив сьогодні?» Добре: «Вгадаю: робота, магазин, диван. Диван хоч був?»""",
+         "en": """
+
+Примеры.
+Он: «I drink tea with honey because I am sick.» Плохо: «Honey is good for you. What else do you drink?» Хорошо: «Add a blanket and switch off your phone. Tea alone won't do it.»
+Он: «Fine.» Плохо: «Good. What did you do today?» Хорошо: «Let me guess: work, shop, sofa. Was there at least a sofa?»""",
+         "es": """
+
+Примеры.
+Он: «Tomo té con miel porque estoy enfermo.» Плохо: «La miel es buena. ¿Qué más tomas?» Хорошо: «Ponle una manta y apaga el teléfono. El té solo no hace milagros.»
+Он: «Normal.» Плохо: «Qué bien. ¿Qué hiciste hoy?» Хорошо: «A ver si adivino: trabajo, tienda, sofá. ¿Al menos hubo sofá?»"""}
+TRANSLATE = "\n\nПосле ответа — строка ### и на следующей строке перевод твоего ответа на {}. Больше ничего."
 # ход реплики выбирает код: дешёвая модель сама скатывается в допрос
 MOVES = {"ответ": "тебя спросили: ответь прямо и по существу, со своим мнением. Встречного вопроса не задавай",
          "своё": "скажи своё о конкретной детали, которую он сейчас назвал. Без вопроса",
@@ -90,7 +114,13 @@ SCENE = """
 DONE = {"ru": {"pick-": "Хорошо, придираться не буду.", "pick+": "Ладно, буду строже.", "chat": "Хорошо, не перебиваю. Ошибки покажу в конце.", "fix": "Хорошо, буду поправлять по ходу.", "drill": "Давай потренируемся: буду просить повторить.", "scene": "Отлично, разыграем сценку. Начинаю.",
                "rate-": "Хорошо, говорю медленнее.", "rate+": "Хорошо, говорю быстрее.", "rate0": "Хорошо, говорю как обычно.", "lang": "Хорошо, давай по-русски.", "voice": "Теперь у меня такой голос.", "same": "Так и есть."},
         "cs": {"pick-": "Dobře, nebudu tak přísná.", "pick+": "Dobře, budu přísnější.", "chat": "Dobře, nepřerušuju tě. Chyby ukážu na konci.", "fix": "Dobře, budu tě opravovat.", "drill": "Tak trénujeme: budeš po mně opakovat.", "scene": "Výborně, zahrajeme si scénku. Začínám.",
-               "rate-": "Dobře, mluvím pomaleji.", "rate+": "Dobře, mluvím rychleji.", "rate0": "Dobře, mluvím normálně.", "lang": "Dobře, mluvíme česky.", "voice": "Teď mám takový hlas.", "same": "Tak to už je."}}
+               "rate-": "Dobře, mluvím pomaleji.", "rate+": "Dobře, mluvím rychleji.", "rate0": "Dobře, mluvím normálně.", "lang": "Dobře, mluvíme česky.", "voice": "Teď mám takový hlas.", "same": "Tak to už je."},
+        "uk": {"pick-": "Добре, не чіплятимусь.", "pick+": "Гаразд, буду суворіше.", "chat": "Добре, не перебиваю. Помилки покажу наприкінці.", "fix": "Добре, виправлятиму одразу.", "drill": "Тренуймося: проситиму повторити.", "scene": "Чудово, розіграймо сценку. Починаю.",
+               "rate-": "Добре, говорю повільніше.", "rate+": "Добре, говорю швидше.", "rate0": "Добре, говорю як звичайно.", "lang": "Добре, говорімо українською.", "voice": "Тепер у мене такий голос.", "same": "Так і є."},
+        "en": {"pick-": "Okay, I'll go easier on you.", "pick+": "Okay, I'll be stricter.", "chat": "Okay, I won't interrupt. You'll see the mistakes at the end.", "fix": "Okay, I'll correct you as we go.", "drill": "Let's practise: I'll ask you to repeat.", "scene": "Great, let's act it out. I'll start.",
+               "rate-": "Okay, I'll speak slower.", "rate+": "Okay, I'll speak faster.", "rate0": "Okay, back to normal speed.", "lang": "Okay, let's speak English.", "voice": "This is my new voice.", "same": "It's already like that."},
+        "es": {"pick-": "Vale, seré menos estricta.", "pick+": "Vale, seré más estricta.", "chat": "Vale, no te interrumpo. Verás los errores al final.", "fix": "Vale, te corrijo sobre la marcha.", "drill": "Practiquemos: te pediré que repitas.", "scene": "Genial, hagamos una escena. Empiezo yo.",
+               "rate-": "Vale, hablo más despacio.", "rate+": "Vale, hablo más rápido.", "rate0": "Vale, hablo normal.", "lang": "Vale, hablemos en español.", "voice": "Ahora tengo esta voz.", "same": "Ya está así."}}
 AFTER = "он попросил об изменении в разговоре, оно уже сделано и подтверждено вслух. О просьбе ни слова: одной-двумя короткими фразами вернись к тому, о чём говорили, а если ещё ни о чём — предложи тему"
 BYE = "он заканчивает разговор: попрощайся тепло, одной короткой фразой, можно вспомнить что-то из беседы. Без вопроса"
 HELLO = "разговор только начинается, говоришь ты. Поздоровайся, назови себя по имени и сразу предложи на выбор две конкретные непохожие темы, одну — неожиданную. Коротко, до 20 слов. Не «как дела»"
@@ -100,7 +130,7 @@ ENTER = "сценка начинается: скажи первую фразу �
 MODES = {"chat": ["Беседа", "не перебивает; ошибки покажет в конце"], "fix": ["С поправками", "поправляет по ходу и продолжает"], "drill": ["Тренировка", "останавливает и просит повторить"], "scene": ["Сценка", "кафе, врач, вокзал: говорите по ролям"]}
 # Придирчивость: с какой уверенности разбора ошибка стоит внимания. Сколько при этом ловим и сколько зря — lab/exam.py
 PICKS = ["только важное", "обычно", "строго", "каждая мелочь"]
-SURE = (8, 4)
+PICK = (75, 65, 55, 35)                              # с какой серьёзности (0–100) ошибка стоит внимания на каждой ступени
 
 SOFT = "мягко: середина языка прижата к нёбу, как перед «и»"
 HARD = "твёрдо: язык ниже и дальше от нёба"
@@ -111,13 +141,37 @@ TIPS = {
            "ˈɨ": "язык отодвинут назад, губы не растянуты", "ˈi": "язык впереди, губы растянуты", "ˈo": "губы кругом", "ˈa": "рот открыт широко", "ˈu": "губы трубочкой", "ˈɛ": "язык впереди, рот полуоткрыт", "a": "без ударения «о» звучит как короткое «а»"},
     "cs": {"r̝": "язык дрожит, как для «р», и одновременно «ж»", "ɦ": "лёгкий звонкий выдох, мягче украинского «г»", "x": "как русское «х»", "ɡ": "язык касается нёба и отрывается", "ʃ": "мягче русского «ш»", "ʒ": "мягче русского «ж»", "tʃ": "твёрже русского «ч»", "ts": "коротко: «т» и сразу «с»",
            "c": "как «ть»", "ɟ": "как «дь»", "ɲ": "как «нь»", "t": "твёрдое, как в «том»", "d": "твёрдое, как в «дом»", "n": "твёрдое, как в «нос»", "a": "чистое «а», без ослабления", "o": "чистое «о» даже без ударения", "ɛ": "как «э»", "ɪ": "короткое «и», после твёрдых тоже «и», не «ы»", "u": "чистое «у»",
-           "r": "как русское «р»", "l": "между «л» и «ль»"}}
+           "r": "как русское «р»", "l": "между «л» и «ль»"},
+    "uk": {"ɦ": "звонкий выдох, как будто дышишь на стекло с голосом; язык нёба не касается", "ɡ": "язык касается нёба и отрывается: ґанок, ґудзик", "ˈɪ": "между русскими «и» и «ы»", "ɪ": "между русскими «и» и «ы»", "ˈɛ": "как русское «э», согласный перед ним твёрдый", "ɛ": "как «э», не «и»: в украинском гласные почти не слабеют", "o": "чистое «о» даже без ударения",
+           "a": "чистое «а»", "tʃ": "твёрже русского «ч»", "ʃ": "как русское «ш»", "ʒ": "как русское «ж»", "v": "губами, почти «ў» в конце слога; не «ф»", "tsʲ": "мягкое «ц»: язык как для «и»", "dz": "слитно, одним звуком", "dʒ": "слитно, одним звуком", "x": "как русское «х»"},
+    "en": {"θ": "кончик языка между зубами, один воздух — не «с» и не «ф»", "ð": "кончик языка между зубами, с голосом — не «з» и не «д»", "w": "губы трубочкой, как «у», и сразу дальше; зубы губы не касаются", "v": "верхние зубы на нижней губе, с голосом", "ɹ": "язык загнут назад и ничего не касается, не дрожит", "h": "лёгкий выдох, мягче русского «х»",
+           "ŋ": "как «н», но спинкой языка у мягкого нёба; «г» в конце не слышно", "æ": "рот открыт шире, чем для «э»: cat, bad", "ʌ": "короткое «а»: cup, but", "ə": "совсем краткий неясный звук", "ɪ": "коротко, между «и» и «э»: sit — не seat", "i": "долго, губы растянуты: seat — не sit", "ʊ": "коротко, губы почти расслаблены: full", "u": "дольше, губы вперёд: fool",
+           "ɚ": "гласный с «r» внутри: язык загнут назад", "ɔ": "рот овалом: law", "ɑ": "открытое «а» глубоко: hot", "oʊ": "два звука слитно: «оу»", "eɪ": "два звука слитно: «эй»", "ɛ": "как «э» в «эти»: bed", "t": "кончик языка на бугорках за зубами, с выдохом", "d": "кончик языка на бугорках за зубами, в конце слова остаётся звонким",
+           "z": "звонко и в конце слова", "b": "звонко и в конце слова", "ɡ": "звонко и в конце слова", "dʒ": "«дж» слитно", "tʃ": "твёрже русского «ч»", "l": "кончик языка за верхними зубами"},
+    "es": {"r": "раскатисто: язык дрожит несколько раз", "ɾ": "один короткий удар языком", "x": "как русское «х»", "ɲ": "как «нь»", "ʝ": "как «й», плотнее", "b": "v и b читаются одинаково: губами, не «в»", "d": "между гласными язык едва касается зубов", "ɡ": "между гласными мягкое, почти «г» украинское", "s": "как «с»; z и ce/ci в Латинской Америке тоже «с»", "tʃ": "твёрже русского «ч»",
+           "o": "чистое «о» даже без ударения", "e": "чистое «э»", "a": "чистое «а»", "i": "чистое «и»", "u": "чистое «у»", "p": "без выдоха", "t": "без выдоха, язык у зубов", "k": "без выдоха"}}
+for _c in ("en", "es", "uk"):                           # под ударением та же подсказка
+    TIPS[_c] |= {"ˈ" + k: v for k, v in TIPS[_c].items() if "ˈ" + k not in TIPS[_c]}
 
 
-def _nth(word, k):
-    """Слово со знаком ударения на k-м слоге (с единицы)."""
-    v = [m.start() for m in re.finditer("[аеёиоуыэюя]", word.lower())]
-    return word[:v[k - 1] + 1] + "\u0301" + word[v[k - 1] + 1:] if 0 < k <= len(v) else word
+def _nth(L, w, k):
+    """Слово со знаком ударения на k-м слоге (с единицы). Где буквы и слоги не совпадают (английский, испанский) — транскрипцией."""
+    if hasattr(L, "VOWEL_LETTERS") and L.CODE != "es":
+        v = [m.start() for m in re.finditer(f"[{L.VOWEL_LETTERS}]", w["text"].lower())]
+        return w["text"][:v[k - 1] + 1] + "\u0301" + w["text"][v[k - 1] + 1:] if 0 < k <= len(v) else w["text"]
+    ps = [p["want"] for p in w["phones"]]; at = [i for i, p in enumerate(ps) if p in L.VOWELS]
+    return f"[{spell([('ˈ' if i == at[k - 1] else '') + p.lstrip('ˈ') for i, p in enumerate(ps)], L.VOWELS)}]"
+
+
+# Служебные слова в живой речи глотают и носители: «что», «тебе», «jsem» звучат короче и тусклее, чем в словаре. Ошибка звука в них весит меньше.
+LITTLE = {c: set(w.split()) for c, w in dict(
+    ru="а и но да же ли бы ведь хоть мол вроде раз чтоб не ни в во на с со к ко о об у за из от до по под над при про для без через между перед что чтобы как так это эта этот эти этого то та тот те того там тут вот уж уже ещё еще если или когда где он она оно они его её ее ему ей их им я мне меня мной мы нас нам ты тебе тебя тобой вы вас вам себе себя был была было были есть будет может только тоже даже ну всё все",
+    uk="а і й та але же ж би б адже хоч мов раз не ні в у на з із зі до по під над при про для без через між перед що щоб як так це ця цей ці цього то той там тут ось вже уже ще якщо або чи коли де він вона воно вони його її йому їй їх їм я мені мене мною ми нас нам ти тобі тебе тобою ви вас вам собі себе був була було були є буде може тільки теж навіть ну все всі",
+    cs="a i ale že by bych bys ne v ve na s se si k ke o u z ze do po pod nad při pro bez přes mezi před co aby jak tak to ta ten ty toho tam tu už ještě jestli nebo když kde on ona ono oni ho jeho mu jí jim já mi mě mně mnou my nás nám ty ti tě tobě vy vás vám sobě sebe jsem jsi je jsme jste jsou byl byla bylo byli bude může jen taky no",
+    en="a an the and or but if of to in on at for from with by as is am are was were be been do does did have has had can could will would should i you he she it we they me him her us them my your his its our their that this there not so just than then some",
+    es="a al de del en con por para sin y e o u pero que si no se me te le lo la los las les nos os el un una unos unas mi tu su es son era fue ha he has hay está ya muy más como cuando donde esto eso").items()}
+EASE = 20                                              # на сколько баллов снисходительнее; подобрано вместе с PICK на живой речи: lab/calm.py
+EXTRA = {"uk": 8}                                      # слух языка слабее — ещё снисходительнее: на «обычно» носителю правят 4,3% слов вместо 8% (в русском 3%): lab/natives.py
 
 
 def issues(r, code) -> list[dict]:
@@ -128,18 +182,18 @@ def issues(r, code) -> list[dict]:
     for i, w in enumerate(r["words"]):
         def add(kind, x, text, tip, say, weight):
             red = x["verdict"] == "error"             # level — с какой ступени придирчивости эту ошибку замечаем
-            level = 3 if not red else 0 if kind == "stress" or x["score"] >= SURE[0] else 1 if x["score"] >= SURE[1] else 2
-            out.append(dict(word=w["text"], i=i, kind=kind, red=red, level=level, text=text, tip=tip, say=say, rank=red * 100 + weight + min(x["score"], 20)))
+            bad = x["bad"] if kind == "stress" else max(1, x["bad"] - EXTRA.get(code, 0) - EASE * (w["text"].lower() in LITTLE[code]))
+            level = next((k for k, p in enumerate(PICK) if bad >= p), 3)
+            out.append(dict(word=w["text"], i=i, kind=kind, red=red, want=x["want"], heard=x["heard"], bad=bad, level=level, text=text, tip=tip, say=say, rank=red * 100 + weight + min(x["score"], 20)))
         if s := w["stress"]:
-            n = len(re.findall("[аеёиоуыэюя]", w["text"].lower()))
-            place = "последний" if s["want"] == n and n > 2 else ORDINAL[s["want"] - 1]
-            add("stress", s, f"ударение: нужно {_nth(w['text'], s['want'])}, прозвучало {_nth(w['text'], s['heard'])}", "ударный слог длиннее и чётче, остальные короче", f"Ударение на {place} слог.", 30); out[-1]["show"] = _nth(w["text"], s["want"])
+            n = sum(p["want"] in L.VOWELS for p in w["phones"]); names, say = STRESS[code]; show = _nth(L, w, s["want"])
+            add("stress", s, f"ударение: нужно {show}, прозвучало {_nth(L, w, s['heard'])}", "ударный слог длиннее и чётче, остальные короче", say.format(names[-1] if s["want"] == n and n > 2 else names[s["want"] - 1]), 30); out[-1]["show"] = show if show[0] != "[" else w["text"]
         for p in w["phones"]:
             if p["verdict"] == "ok":
                 continue
             a, b, x, y = p["want"], p["heard"], nm(p["want"]), nm(p["heard"])
             if p["kind"] == "missing":
-                add("missing", p, f"звук {x} пропал", "", f"Не теряй звук «{x}»." if code == "ru" else f"Chybí tam {x}.", 0)
+                add("missing", p, f"звук {x} пропал", "", GONE[code].format(x=x, w=w["text"]), 0)
             elif p["kind"] == "length":
                 long = a in L.LONG; ms = round((p["end"] - p["start"]) * 1000)
                 fact = f" ({ms} мс)" if (ms <= 150 if long else ms >= 90) else ""
@@ -147,21 +201,32 @@ def issues(r, code) -> list[dict]:
             else:
                 tip = TIPS[code].get(a, "")
                 if soft_of.get(b) == a:
-                    tip, say = SOFT, f"Звук «{nm(b)}» здесь мягкий."
+                    tip, say = SOFT, SOFTLY[code][0].format(x=nm(b))
                 elif hard_of.get(b) == a:
-                    tip, say = HARD, f"Звук «{x}» здесь твёрдый."
+                    tip, say = HARD, SOFTLY[code][1].format(x=x)
                 else:
                     if L._VOICING.get(a) == b:
                         tip = LOUD if a in L._DEV else MUTE
-                    say = f"Нужен звук «{x}», а не «{y}»." if code == "ru" else f"Má tam být {x}, ne {y}."
+                    say = SOUND[code].format(x=x, y=y, w=w["text"])
                 add("sound", p, f"нужно {x}, прозвучало {y}", tip, re.sub("\u0301| \\(.*?\\)", "", say), 10)
     return sorted(out, key=lambda x: -x["rank"])
+
+
+def personal(found: list[dict], habits: dict) -> list[dict]:
+    """Поправка на привычки ученика: постоянную ошибку замечаем раньше, а случайную пометку на звуке, который он всегда говорит верно, — позже. Так меньше и ложных поправок, и пропусков."""
+    for q in found:
+        n, b, h = habits.get(q["want"], (0, 0, {})) if q["kind"] != "stress" else (0, 0, {}); k = h.get(q["heard"], 0)
+        d = 12 if k >= 3 and k >= .15 * n else -12 if n >= 30 and b <= .03 * n else 0
+        if d:
+            q["bad"] = max(1, min(100, q["bad"] + d)); q["habit"] = d; q["level"] = next((i for i, p in enumerate(PICK) if q["bad"] >= p), 3)
+    return found
 
 
 class Lesson:
     """Память одного разговора: история для модели, слово «на повторении», сколько раз каждое уже правили."""
 
-    def __init__(self, code: str):
+    def __init__(self, code: str, native: str = "ru", own: str = ""):
+        self.native, self.own = native, own           # родной язык и свои указания ученика собеседнику
         self.talk, self.turn = None, 0                # номер беседы в журнале, номер реплики
         self.code, self.hist, self.wait, self.count, self.n = code, [], None, {}, 0
         self.steps, self.quiet, self.likes, self.scene, self.last = dict(dry=0, step=0), False, random.sample(LIKES, 3), {}, -9        # очередной ход, просил ли не расспрашивать, увлечения на этот разговор, сценка, когда поправляли
@@ -206,7 +271,10 @@ class Lesson:
             ch = CHARACTER.format(likes=", ".join(self.likes)); self.scene = {}
         for x, y in (("тёплый и прямой", "тёплая и прямая"), ("уверен.", "уверена."), ("Не уверен ", "Не уверена "), ("Не согласен", "Не согласна")) if g else (("поступила бы", "поступил бы"),):
             ch = ch.replace(x, y)
-        head = BASE[self.code].format(name=me[0], gender="женском" if g else "мужском", level=level, easy=" Это самое начало: только самые частые слова, фразы до семи слов." if level == "A1" else "") + ch + (SHOW[self.code] if not scene else TRANSLATE if self.code == "cs" else "")
+        by, adj, _, _, thou = SPEAK[self.code]; same = self.code == self.native
+        head = BASE["native" if same else "learn"].format(name=me[0], gender="женском" if g else "мужском", level=level, by=by, BY=by.upper(), adj=adj, thou=thou, who=SPEAK[self.native][2], native=SPEAK[self.native][0],
+                                                          easy=" Это самое начало: только самые частые слова, фразы до семи слов." if level == "A1" else "")
+        head += ch + ("" if scene else SHOW[self.code]) + (f"\n\nПросьба самого собеседника, выполняй её всегда: {self.own}" if self.own else "") + ("" if same else TRANSLATE.format(SPEAK[self.native][3]))
         note = note or (REPEAT if self.repeats(text) else "" if scene else MOVES[self.move(text)])
         return [{"role": "system", "content": head}, *self.hist[-80:], {"role": "user", "content": f"{text}\n({note}.)".strip() if note else text}]
 
@@ -242,4 +310,4 @@ def done(code: str, d: dict, now: dict, woman: bool = True) -> str:
     if not d:
         return D["same"]
     k = "lang" if "lang" in d else "voice" if "voice" in d else d["mode"] if "mode" in d else "pick" + ("+" if d["pick"] > now["pick"] else "-") if "pick" in d else "rate" + ("0" if not d["rate"] else "+" if d["rate"] > now["rate"] else "-") if "rate" in d else "scene"
-    return D[k] if woman else D[k].replace("přísná", "přísný")
+    return D[k] if woman else D[k].replace("přísná", "přísný").replace("estricta", "estricto")

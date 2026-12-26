@@ -1,0 +1,13 @@
+**
+!pyproject.toml
+!uv.lock
+!server.py
+!site_api.py
+!tutor/
+!lab/cases.py
+!lab/pseudo.py
+!tools/fetch.py
+!web/
+web/vendor/
+**/__pycache__/
+**/.env*

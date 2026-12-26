@@ -14,6 +14,12 @@ limits_file = lambda code: MODELS / f"{code}_limits.json"
 OFF = -99.0
 
 
+def severity(score: float, verdict: str, stress: bool = False) -> int:
+    """Серьёзность 0–100: насколько ясно слышно другое. 50 — так говорит один носитель из ста, 80 — спутать уже нельзя. Сдвиг ударения слышат все, он не ниже 80."""
+    x = float(np.interp(score, [0, 4, 8, 14], [20, 65, 80, 100]))
+    return 0 if verdict == "ok" else round(min(49, max(35, x)) if verdict == "maybe" else max(80 if stress else 50, x))
+
+
 @dataclass
 class Phone:
     want: str
@@ -23,6 +29,7 @@ class Phone:
     score: float = 0.0   # насколько услышанное вероятнее ожидаемого (логарифм)
     start: float = 0.0
     end: float = 0.0
+    bad: int = 0         # серьёзность 0–100
 
 
 @dataclass
@@ -35,6 +42,11 @@ class Word:
     def verdict(self):
         v = [p.verdict for p in self.phones] + ([self.stress["verdict"]] if self.stress else [])
         return "error" if "error" in v else "maybe" if "maybe" in v else "ok"
+
+    @property
+    def score(self):
+        """Точность слова 0–100: сильнее всего решает худшая ошибка, остальные добавляют понемногу."""
+        z = sorted([p.bad for p in self.phones] + ([self.stress["bad"]] if self.stress else [0])); return round(max(0, 100 - .8 * z[-1] - .15 * sum(z[:-1])))
 
 
 class Assessor:
@@ -91,7 +103,7 @@ class Assessor:
     def __call__(self, wav, text, melody=True, layers=None) -> dict:
         L, th = self.L, self.lim["th"]
         var = L.variants(text) if L.STRESS else None
-        pw = L.phonemize(text); yo = L.yo(text) if L.STRESS else [False] * len(pw)
+        pw = L.phonemize(text); yo = L.yo(text) if hasattr(L, "yo") else [False] * len(pw)
         keep = [i for i, (_, ps) in enumerate(pw) if ps]
         pw, var, yo = [pw[i] for i in keep], [var[i] for i in keep] if var else None, [yo[i] for i in keep]
         words = [ps for _, ps in pw]
@@ -107,7 +119,7 @@ class Assessor:
                 if s > th["stress"]:
                     v = [i for i, p in enumerate(ps) if p in L.VOWELS]
                     want = next(j for j, i in enumerate(v) if ps[i].startswith("ˈ")) + 1
-                    W.stress = dict(want=want, heard=h, verdict="error" if s > th["stress_err"] else "maybe", score=round(s, 2))
+                    W.stress = dict(want=want, heard=h, verdict="error" if s > th["stress_err"] else "maybe", score=round(s, 2)); W.stress["bad"] = severity(s, W.stress["verdict"], True)
             for i, p in enumerate(ps):
                 m = self.masked(e, k, words, n, i)
                 if yo[n] and p in ("ˈo", "ˈɛ"):
@@ -130,11 +142,10 @@ class Assessor:
                     t = self.lim["long" if long else "short"]
                     if z < t[1] or z < t[0] and (long or ph.end - ph.start >= .05):  # сомнение снимаем, если звук и правда короткий
                         ph.heard, ph.verdict, ph.kind, ph.score = L.PAIR[p], "error" if z < t[1] else "maybe", "length", round(-z, 2)
-                W.phones.append(ph); k += 1
+                ph.bad = severity(ph.score, ph.verdict); W.phones.append(ph); k += 1
             out.append(W)
-        bad = sum({"error": 1, "maybe": .4}.get(v, 0) for w in out for v in [p.verdict for p in w.phones] + [w.stress["verdict"] if w.stress else ""])
-        return dict(words=[dict(text=w.text, verdict=w.verdict, stress=w.stress, phones=[vars(p) for p in w.phones]) for w in out],
-                    score=round(100 * max(0, 1 - 2.2 * bad / sum(len(w.phones) for w in out))), **(prosody(wav, out, L.VOWELS) if melody else {}), heard=self.blind(e["lp"]))
+        return dict(words=[dict(text=w.text, verdict=w.verdict, score=w.score, stress=w.stress, phones=[vars(p) for p in w.phones]) for w in out],
+                    score=round(sum(w.score * len(w.phones) for w in out) / sum(len(w.phones) for w in out)), **(prosody(wav, out, L.VOWELS) if melody else {}), heard=self.blind(e["lp"]))
 
     def blind(self, lp) -> str:
         ids = lp.argmax(-1)

@@ -46,6 +46,6 @@ PLAN = {"cs": dict(train=[((M, "cs-CZ-Harper:MAI-Voice-2.1"), 170, 99, "cs")], t
                    tune=[((E, v), 40, 300 + i, "ru") for i, v in enumerate(["laura", "daniel"])], test=[((E, v), 36, 5, "ru") for v in ("sarah", "george")])}
 def items(code, part):
     """[(голос, что сказать синтезатору, текст для правил чтения)]"""
-    return [(v, t if g == "cs" else SAY(t), t) for v, n, seed, g in PLAN[code][part] for t in SENT[g](n, seed)]
+    return [(v, t if g == "cs" else SAY(t), t) for v, n, seed, g in PLAN.get(code, {}).get(part, []) for t in SENT[g](n, seed)]
 if __name__ == "__main__":
     for c in sys.argv[1:] or PLAN: fetch([(*v, s) for p in PLAN[c] for v, s, _ in items(c, p)])

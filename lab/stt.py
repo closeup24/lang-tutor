@@ -4,11 +4,10 @@
 import asyncio, json, re, statistics as st, sys, time
 sys.path.insert(0, "lab")
 import httpx
-import numpy as np
 from cases import VOICES, cases, path
 from feats import fleurs
 from report import model
-from tutor import OUT, api, audio, lang, lexicon, models, speech
+from tutor import OUT, api, audio, lexicon, models, speech
 N = 20
 def right(want, got):
     """Сколько слов из want нашлось в got по порядку (наибольшая общая часть)."""

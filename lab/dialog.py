@@ -7,7 +7,7 @@ python lab/dialog.py кафе cs уставший --scene cafe
 python lab/dialog.py --price                    цена и скорость всех собеседников
 python lab/dialog.py --compare before after …   слепое сравнение: два судьи из компаний, которых нет среди собеседников
 """
-import argparse, asyncio, collections, json, random, re, statistics as st, sys, time
+import argparse, asyncio, json, random, re, statistics as st, sys, time
 sys.path.insert(0, "lab")
 import httpx
 import numpy as np
@@ -34,7 +34,7 @@ VOICE = {"ru": "ru-RU-Harper:MAI-Voice-2.1-Flash", "cs": "cs-CZ-Harper:MAI-Voice
 async def ask(h, model, msgs, **kw):
     for k in range(4):
         try:
-            r = await h.post(api.URL + "/chat/completions", headers=api.headers(), json={"model": model, "messages": msgs, "usage": {"include": True}, "reasoning": {"effort": "low"}, "max_tokens": 3000, **api.PLAIN} | kw); d = r.json(); api.count(d.get("usage"), model)
+            r = await h.post(api.URL + "/chat/completions", headers=api.headers(), json={"model": model, "messages": msgs, "usage": {"include": True}, "reasoning": {"effort": "low"}, "max_tokens": 3000, **api.terms(model)} | kw); d = r.json(); api.count(d.get("usage"), model)
             if x := (d["choices"][0]["message"].get("content") or "").strip(): return x
         except (httpx.HTTPError, KeyError, ValueError): await asyncio.sleep(1 + k)
     raise RuntimeError(f"{model} не отвечает")
@@ -52,7 +52,7 @@ async def talk(h, c, who, a):
         seen = [{"role": "system", "content": sys_ + "\nВы разыгрываете сценку. " + coach.SCENES[a.scene]["place"] + ". Твоя задача: " + coach.SCENES[a.scene]["task"] + "."}, {"role": "user", "content": said}]; said = await ask(h, STUDENT, seen, temperature=.9)
     for i in range(a.turns):
         seen.append({"role": "assistant", "content": said}); raw = await noisy(h, said, c, rng) if who == "плохо слышно" else said
-        t0 = time.time(); text = await lexicon.restore(h, raw, c, 9); t1 = time.time(); full, first = "", None
+        text = await lexicon.restore(h, raw, c, 9); t1 = time.time(); full, first = "", None
         async for x in api.reply(h, [m, models.SPARE], les.messages(text, "A1" if who == "новичок" else "A2", scene=scene), wait=12):
             full += x; first = first or (time.time() - t1 if re.search(r"[.!?…]\s|#", full) else None)
         ans, _, tail = full.partition("###"); ans = ans.replace("#", "").strip(); scene = None if coach.EXIT in ans else scene; ans = ans.replace(coach.EXIT, ""); les.remember(text, ans)

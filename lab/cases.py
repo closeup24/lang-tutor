@@ -6,7 +6,7 @@ import hashlib, sys
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np, soxr
 from tutor import DATA, api, audio
-DIR = DATA / "errors"; DIR.mkdir(parents=True, exist_ok=True)
+DIR = DATA / "errors"
 SETS = {"cs": """краткий вместо долгого|Mám rád černou kávu.|Mam rád černou kávu.|Mám|1|a
 краткий вместо долгого|Chci být doma.|Chci byt doma.|být|1|ɪ
 краткий вместо долгого|Prosím vás, kolik to stojí?|Prosim vás, kolik to stojí?|Prosím|4|ɪ
@@ -86,17 +86,71 @@ ch|To je dobrý nápad, chytrý.|To je dobrý nápad, kytrý.|chytrý|0|k
 другой гласный|Лес очень большой.|Лис очень большой.|Лес|1|ˈi
 другой гласный|Стол совсем чистый.|Стул совсем чистый.|Стол|2|ˈu
 другой гласный|Дом стоит у реки.|Дам стоит у реки.|Дом|1|ˈa"""}
+SETS |= {"uk": """ударение|Я люблю читати книги.|Я люблю чи́тати книги.|читати|*|1
+ударение|Вона несе нове відро.|Вона несе нове ві́дро.|відро|*|1
+ударение|У нього нова робота.|У нього нова ро́бота.|робота|*|1
+и и і|Мій кіт спить вдома.|Мій кит спить вдома.|кіт|1|ˈɪ
+и и і|Тут дуже тихо.|Тут дуже тіхо.|тихо|1|ˈi
+и и і|Це великий сир.|Це великий сір.|сир|1|ˈi
+и и і|Він любить рибу.|Він любить рібу.|рибу|1|ˈi
+г|Це висока гора.|Це висока ґора.|гора|0|ɡ
+г|Моя нога болить.|Моя ноґа болить.|нога|2|ɡ
+г|Гарний день сьогодні.|Харний день сьогодні.|Гарний|0|x
+твёрдый и мягкий|Це мій новий кінь.|Це мій новий кін.|кінь|2|n
+твёрдый и мягкий|Я купив сіль.|Я купив сіл.|сіль|2|l
+твёрдый и мягкий|Дядько вже вдома.|Дадько вже вдома.|Дядько|0|d
+аканье|Мені потрібна вода.|Мені потрібна вада.|вода|1|a
+аканье|Дай мені молоко.|Дай мені малако.|молоко|1|a
+звонкость|Там росте дуб.|Там росте дуп.|дуб|2|p
+звонкость|Це гарний сад.|Це гарний сат.|сад|2|t
+шипящие|Чай вже готовий.|Шай вже готовий.|Чай|0|ʃ
+шипящие|Жінка читає книгу.|Шінка читає книгу.|Жінка|0|ʃ""", "en": """th|I think about it.|I sink about it.|think|0|s
+th|Thank you very much.|Tank you very much.|Thank|0|t
+th|This is my brother.|Zis is my brother.|This|0|z
+th|They are here.|Day are here.|They|0|d
+th|My mouth hurts.|My mouse hurts.|mouth|2|s
+долгий и краткий i|The ship is big.|The sheep is big.|ship|1|ˈi
+долгий и краткий i|Please sit here.|Please seat here.|sit|1|ˈi
+долгий и краткий i|I want to leave now.|I want to live now.|leave|1|ˈɪ
+a и e|The man is old.|The men is old.|man|1|ˈɛ
+a и e|I had a bad day.|I had a bed day.|bad|1|ˈɛ
+a и e|My cup is empty.|My cop is empty.|cup|1|ˈɑ
+w и v|The wine is good.|The vine is good.|wine|0|v
+w и v|We are going west.|We are going vest.|west|0|v
+w и v|It is very good.|It is wery good.|very|0|w
+звонкость|My dog is big.|My dock is big.|dog|2|k
+звонкость|My bag is full.|My back is full.|bag|2|k
+звонкость|The bed is new.|The bet is new.|bed|2|t
+другой согласный|I like to sing.|I like to sin.|sing|2|n
+другой согласный|Sit on the chair.|Sit on the share.|chair|0|ʃ""", "es": """ударение|Él habló ayer.|Él hablo ayer.|habló|*|1
+ударение|Mi papá está en casa.|Mi papa está en casa.|papá|*|1
+ударение|Canto en la ducha.|Cantó en la ducha.|Canto|*|2
+ударение|El libro está en la mesa.|El libro esta en la mesa.|está|*|1
+r и rr|El perro come carne.|El pero come carne.|perro|2|ɾ
+r и rr|Pero yo no quiero.|Perro yo no quiero.|Pero|2|r
+r и rr|El carro es nuevo.|El caro es nuevo.|carro|2|ɾ
+ñ|El niño duerme.|El nino duerme.|niño|2|n
+ñ|Mañana es lunes.|Manana es lunes.|Mañana|2|n
+ñ|España es bonita.|Espana es bonita.|España|4|n
+другой гласный|La casa es grande.|La cosa es grande.|casa|1|ˈo
+другой гласный|Esta mesa es nueva.|Esta misa es nueva.|mesa|1|ˈi
+другой гласный|Quiero un vaso de agua.|Quiero un beso de agua.|vaso|1|ˈe
+j|La jarra está llena.|La garra está llena.|jarra|0|ɡ
+звонкость|El gato duerme.|El cato duerme.|gato|0|k
+звонкость|¿Dónde está el baño?|¿Tónde está el baño?|Dónde|0|t
+другой согласный|Vamos a la playa.|Famos a la playa.|Vamos|0|f
+другой согласный|La calle es larga.|La cale es larga.|calle|2|l"""}
 SETS = {k: [l.split("|") for l in v.splitlines()] for k, v in SETS.items()}
 M, E, G = "microsoft/mai-voice-2.1", "elevenlabs/eleven-v4-turbo", "google/gemini-3.8-flash-lite-tts"
 VOICES = {"cs": [(M, "cs-CZ-Harper:MAI-Voice-2.1"), (M, "cs-CZ-Grant:MAI-Voice-2.1"), (E, "sarah"), (E, "george"), (G, "Kore"), (G, "Puck")],
-          "ru": [(E, "sarah"), (E, "george"), (M, "ru-RU-Masha:MAI-Voice-2.1"), (M, "ru-RU-Grant:MAI-Voice-2.1")]}
-def cases(code, voice): return [s for s in SETS[code] if code == "cs" or voice[0] == E or s[4] != "*" and s[5] != "ɣ"]      # знак ударения и украинский понимает только ElevenLabs
+          "ru": [(E, "sarah"), (E, "george"), (M, "ru-RU-Masha:MAI-Voice-2.1"), (M, "ru-RU-Grant:MAI-Voice-2.1")]} | {c: [(E, "sarah"), (E, "george"), (G, "Kore"), (G, "Puck")] for c in ("uk", "en", "es")}
+def cases(code, voice): return [s for s in SETS[code] if code in ("cs", "es") or voice[0] == E or s[4] != "*" and s[5] != "ɣ"]      # знак ударения и украинский понимает только ElevenLabs
 def path(m, v, t): return DIR / (hashlib.sha1(f"{m}|{v}|{t}".encode()).hexdigest()[:16] + ".wav")
 def get(a):
     m, v, t = a; p = path(*a)
     if not p.exists():
         d, sr = api.speak(t, m, v); x = np.frombuffer(d[:len(d) // 2 * 2], np.int16).astype(np.float32) / 32768
-        p.write_bytes(audio.wav_bytes(soxr.resample(x, sr, 16000) if sr != 16000 else x))
+        DIR.mkdir(parents=True, exist_ok=True); p.write_bytes(audio.wav_bytes(soxr.resample(x, sr, 16000) if sr != 16000 else x))
     return p
 def fetch(J):
     bad = []

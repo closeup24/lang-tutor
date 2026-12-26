@@ -16,6 +16,7 @@ HARD = ["p", "b", "t", "d", "k", "ɡ", "f", "v", "s", "z", "ʂ", "ʐ", "x", "ts"
 SOFT = ["pʲ", "bʲ", "tʲ", "dʲ", "kʲ", "ɡʲ", "fʲ", "vʲ", "sʲ", "zʲ", "ɕ", "tɕ", "xʲ", "rʲ", "lʲ", "mʲ", "nʲ", "j"]
 PHONES = list(STRESSED.values()) + WEAK + HARD + SOFT
 FOLD, PAIR = {}, {}
+VOWEL_LETTERS = "аеёиоуыэюя"
 STRESS = True
 # Украинское «г» настройка не различает (в обучении его нет) — спрашиваем исходную модель: живую украинскую речь она узнаёт в 99% случаев
 ASK = {"ɡ": ("ɣ", "ɣɦʁ", "ɡɢ"), "ɡʲ": ("ɣ", "ɣɦʁ", "ɡɢ")}
@@ -74,8 +75,8 @@ _UNSTRESSED = set("уже или чтобы она они оно его её и�
 def _accentor():
     import warnings
     warnings.filterwarnings("ignore")
-    from silero_stress import load_accentor
-    return load_accentor()
+    from . import accentor
+    return accentor()
 
 
 @lru_cache(maxsize=20000)
