@@ -14,16 +14,9 @@ import httpx
 import numpy as np
 from aiohttp import web
 
-from tutor import DATA, LANGS, ROOT, api, assess, audio, coach, lang, lexicon, recognizers, speech
+from tutor import DATA, LANGS, ROOT, api, assess, audio, coach, commands, lang, lexicon, models, recognizers, speech
 
 PORT = int(os.environ.get("LT_PORT", 8791))
-# замер — lab/tutors.py
-MODELS = {"deepseek/deepseek-v4.1-flash-1214": "DeepSeek V4.1 Flash", "openai/gpt-6-luna": "GPT-6 Luna", "google/gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite", "google/gemini-3.1-flash-lite": "Gemini 3.1 Flash Lite", "google/gemini-3.8-flash": "Gemini 3.8 Flash", "openai/gpt-6.3-astra": "GPT-6.3 Astra (дорогая)"}
-DEFAULT = {"ru": "deepseek/deepseek-v4.1-flash-1214", "cs": "openai/gpt-6-luna"}
-SPARE = "google/gemini-3.5-flash-lite"               # если выбранная модель не ответила
-MF, E = "microsoft/mai-voice-2.1-flash", "elevenlabs/eleven-v4-turbo"
-VOICES = {"ru": {"masha": (MF, "ru-RU-Masha:MAI-Voice-2.1-Flash", "Masha, женский"), "lev": (MF, "ru-RU-Lev:MAI-Voice-2.1-Flash", "Lev, мужской"), "harper": (MF, "ru-RU-Harper:MAI-Voice-2.1-Flash", "Harper, женский"), "grant": (MF, "ru-RU-Grant:MAI-Voice-2.1-Flash", "Grant, мужской")},
-          "cs": {"harper": (MF, "cs-CZ-Harper:MAI-Voice-2.1-Flash", "Harper, женский"), "grant": (MF, "cs-CZ-Grant:MAI-Voice-2.1-Flash", "Grant, мужской"), "sarah": (E, "sarah", "Sarah, женский (ElevenLabs)")}}
 PHRASES = {"ru": ["Он звонит мне каждый день.", "Мышка бежит домой, а кошка спит.", "Жук сидит на большом жёлтом листе.", "Цапля стоит в холодной воде.", "Моя мать купила новую щётку.", "Город большой, но красивый.", "Включи, пожалуйста, свет в коридоре.",
                   "Мы забыли договор дома на столе.", "Хлеб и молоко лежат в холодильнике.", "Рыба сегодня очень свежая."],
            "cs": ["Dobrý den, jak se máte?", "Mám rád černou kávu.", "Bydlím v Praze už dva roky.", "Chtěl bych si koupit jízdenku do Brna.", "Řeka je hluboká a studená.", "Tři sta třicet tři stříbrných stříkaček.",
@@ -95,7 +88,7 @@ SAY: dict[tuple, bytes] = {}
 
 
 async def h_say(req):
-    v = VOICES[code_of(req)]; k = (req.query["text"][:400], *(v.get(req.query.get("voice")) or next(iter(v.values())))[:2])
+    k = (req.query["text"][:400], *models.voice(code_of(req), req.query.get("voice"))[:2])
     if k not in SAY:
         SAY[k] = await sample(*k, code_of(req))
     return web.Response(body=SAY[k], content_type="audio/wav")
@@ -104,7 +97,7 @@ async def h_say(req):
 async def sample(text, model, voice, code):
     """Образец обязан быть верным: голос Microsoft иногда ошибается в ударении («свежа́я»). Наш разбор это слышит — тогда читает другой голос."""
     first = None
-    for m, v in dict.fromkeys([(model, voice), (E, "sarah")]):
+    for m, v in dict.fromkeys([(model, voice), (models.E4, "sarah")]):
         p = [(sr, c) async for sr, c in speech.speak(HTTP, text, m, v)]
         b = audio.wav_bytes(np.frombuffer(b"".join(c for _, c in p), np.int16).astype(np.float32) / 32768, p[0][0]); first = first or b
         f = await layers(w := audio.load(b))
@@ -143,14 +136,14 @@ async def h_wav(req):
     return web.Response(body=audio.wav_bytes(x["wav"]), content_type="audio/wav")
 
 
-CUT = re.compile(r"(?<=[.!?…])\s+")
+CUT, RUS = re.compile(r"(?<=[.!?…])\s+"), re.compile("[а-яё]", re.I)
 
 
 async def h_turn(req):
-    """Одна реплика разговора. Отвечает потоком строк JSON: услышанное → разбор → исправление и ответ со звуком → подсказки."""
-    q = req.query; code = code_of(req); model = q.get("model") if q.get("model") in MODELS else DEFAULT[code]
-    v = VOICES[code]; voice = (v.get(q.get("voice")) or next(iter(v.values())))[:2]; strict = q.get("strict") == "1"
-    wav = await body_wav(req); les = TALK.setdefault(f"{q.get('sid', 'x')}.{code}", coach.Lesson(code)); t0 = time.time(); tm = {}; c0 = api.spent["usd"]
+    """Одна реплика разговора. Отвечает потоком строк JSON: услышанное → разбор → исправление и ответ со звуком → подсказки. С hello репетитор начинает сам."""
+    q = req.query; code = code_of(req); hello = "hello" in q; wav = None if hello else await body_wav(req)
+    now = dict(mode=q.get("mode", "fix"), pick=int(q.get("pick", 1)), rate=int(q.get("rate", 0)), lang=code, scene=q.get("scene") or "cafe"); me = models.voice(code, q.get("voice." + code)); model = models.pick("talk", q.get("talk")); lv = q.get("level", "A2")
+    les = TALK.setdefault(q.get("sid", "x"), coach.Lesson(code)); les.code = code; t0 = time.time(); tm = {}; c0 = api.spent["usd"]
     if q.get("cut") and les.hist and les.hist[-1]["role"] == "assistant":      # репетитора перебили: в память — только сказанное вслух
         s = CUT.split(les.hist[-1]["content"])[:int(q["cut"])]
         les.hist[-1]["content"] = (" ".join(s) + " …(перебит)") if s else "…(перебит)"
@@ -169,7 +162,7 @@ async def h_turn(req):
 
     async def voicer(s, out):
         try:
-            async for x in speech.speak(HTTP, s, *voice):
+            async for x in speech.speak(HTTP, s, *me[:2], now["rate"]):
                 await out.put(x)
         except Exception as e:
             await out.put(e)
@@ -197,28 +190,62 @@ async def h_turn(req):
         """Ответ модели по предложениям в очередь; в конце — (перевод, None)."""
         full = ""; spoken = 0
         try:
-            async for x in api.reply(HTTP, [model, SPARE], msgs):
-                mark("собеседник"); full += x; talk = full.split("#")[0]
+            async for x in api.reply(HTTP, [model, models.SPARE], msgs):
+                mark("собеседник"); full += x; talk = full.split("#")[0].replace(coach.EXIT, "")
                 while m := CUT.search(talk, spoken):
                     await out.put(talk[spoken:m.start()]); spoken = m.end()
             talk, _, tail = full.partition("###")
-            await out.put(talk[spoken:].replace("#", "")); await out.put((tail.strip(), None))
+            await out.put(talk.replace(coach.EXIT, "")[spoken:].replace("#", "")); await out.put((tail.strip(), None))
+            if coach.EXIT in full:                     # сценка сыграна — дальше просто беседа
+                await send(t="set", set=dict(mode="chat"))
         except Exception as e:
             await out.put(e)
+
+    def ask(text, note=None):
+        """Спросить собеседника; прежний, уже ненужный вопрос отменяем."""
+        nonlocal mind, mj
+        if mj:
+            mj.cancel()
+        mind = asyncio.Queue(); mj = job(think(les.messages(text, lv, me[2:], now["scene"] if now["mode"] == "scene" else None, note), mind))
+    mind = mj = None
     try:
-        pl = job(player()); f = job(layers(wav))                       # слух не ждёт распознавания
-        text = await speech.transcribe(HTTP, wav, code); mark("распознавание")
-        if not text:
-            await send(t="done", empty=True); return res
-        await send(t="heard", text=text); lv = q.get("level", "A2"); heard = text; known = les.again(text); text = known or text
-        mind = asyncio.Queue(); mj = job(think(les.messages(text, lv), mind))                 # собеседнику разбор не нужен — думает сразу
-        if not known and (text := await lexicon.restore(HTTP, text, code)) != heard:         # имел в виду другое слово — собеседник начинает заново
-            mj.cancel(); mind = asyncio.Queue(); job(think(les.messages(text, lv), mind))
-        if text != heard:
-            await send(t="heard", text=text, raw=heard)
-        mark("догадка"); t1 = time.time() - t0
-        r = await analyse(wav, text, code, await f); mark("разбор", t1); await send(t="assess", data=r)
-        fix, stop = les.judge(r, r["issues"], strict); said, tail = [], ""
+        pl = job(player()); text = fix = ""; stop = False; late = None
+        if hello:
+            ask("", coach.ENTER if now["mode"] == "scene" else coach.HELLO if not les.hist else coach.AFTER)
+        else:
+            f = job(layers(wav))                                       # слух не ждёт распознавания
+            text = await speech.transcribe(HTTP, wav, code, q.get("stt")); mark("распознавание")
+            if not text:
+                await send(t="done", empty=True); return res
+            await send(t="heard", text=text); heard = text; known = les.again(text); text = known or text; foreign = code == "cs" and bool(RUS.search(text))
+            wish = job(commands.recognise(HTTP, heard)); asks = commands.NET.search(heard) or commands.find(heard)[0]
+            if not asks:                                               # собеседнику разбор не нужен — думает сразу
+                ask(text)
+            if not known and not foreign and (text := await lexicon.restore(HTTP, text, code, model=q.get("guess"))) != heard and not asks:         # имел в виду другое слово — собеседник начинает заново
+                ask(text)
+            if text != heard:
+                await send(t="heard", text=text, raw=heard)
+            mark("догадка")
+            if d := await wish:                                        # просьба: выполняем, подтверждаем и продолжаем
+                new = commands.apply(d, now); old = dict(now); now |= {k: v for k, v in new.items() if k in now}
+                if "lang" in new:
+                    code = les.code = new["lang"]
+                if "voice" in new:
+                    names = list(models.VOICES[code]); k = q.get("voice." + code); new["voice"] = names[(names.index(k) if k in names else 0) + 1 - len(names)]
+                me = models.voice(code, new.get("voice") or q.get("voice." + code))
+                fix = "" if "end" in new else coach.done(code, new, old, me[3] == "ж")
+                await send(t="set", set=new); ask(text, coach.BYE if "end" in new else coach.ENTER if new.get("mode") == "scene" or "scene" in new else coach.AFTER)
+            elif asks:
+                ask(text)
+            if not d and not foreign:                                  # в просьбе и в чужом языке произношение не судим
+                async def judge():
+                    t1 = time.time() - t0; r = await analyse(wav, text, code, await f); mark("разбор", t1); await send(t="assess", data=r)
+                    return les.judge(r, r["issues"], now["mode"], now["pick"])
+                if now["mode"] in ("fix", "drill"):
+                    fix, stop = await judge()
+                else:                                                  # поправок вслух не будет — ответ разбора не ждёт
+                    late = job(judge())
+        said, tail = [], ""
         for s in CUT.split(fix):
             say(s); said.append(s)
         while not stop:
@@ -230,7 +257,10 @@ async def h_turn(req):
             say(x); said.append(x)
         said = " ".join(s.strip() for s in said if s.strip()); les.remember(text, said)
         await send(t="say", text=said, fix=len(fix)); await send(t="notes", text=tail)
-        finished.set(); await pl; mark("всё")
+        finished.set(); await pl
+        if late:
+            await late
+        mark("всё")
         await send(t="done", ms=tm, usd=round(api.spent["usd"] - c0, 6), total=round(api.spent["usd"], 5))
     except ConnectionResetError:                       # репетитора перебили: страница закрыла ответ
         return res
@@ -243,8 +273,9 @@ async def h_turn(req):
 
 
 async def h_config(_):
-    return web.json_response(dict(models=MODELS, langs={c: dict(name=lang(c).NAME, rate=lang(c).RATE, model=DEFAULT[c], phrases=PHRASES[c], letters=lang(c).LETTER, voices={k: v[2] for k, v in VOICES[c].items()}, demo=[dict(i=i, text=d["text"], note=d["note"]) for i, d in enumerate(DEMO[c])]) for c in LANGS},
-                                  spent=api.spent, route=speech.route(), azure=[c for c in LANGS if speech.azure() and c in speech.AZURE_SCORES]))
+    q = json.loads((ROOT / "web" / "quality.json").read_text(encoding="utf8"))
+    return web.json_response(dict(models.page(q), modes=coach.MODES, picks=coach.PICKS, scenes={k: dict(name=v["name"], task=v["task"]) for k, v in coach.SCENES.items()}, spent=api.spent, azure=[c for c in LANGS if api.env("AZURE_SPEECH_KEY") and c in speech.AZURE_SCORES],
+                                  langs={c: dict(name=lang(c).NAME, rate=lang(c).RATE, phrases=PHRASES[c], letters=lang(c).LETTER, demo=[dict(i=i, text=d["text"], note=d["note"]) for i, d in enumerate(DEMO[c])]) for c in LANGS}))
 
 
 PICK = {"ru": ((0, 0), (1, 1), (10, 2), (17, 3), (23, 2), (29, 3)), "cs": ((0, 1), (12, 0), (15, 1), (19, 0), (24, 1), (7, 0))}
@@ -286,7 +317,7 @@ async def h_marks(req):
 
 
 async def h_reset(req):
-    [TALK.pop(k) for k in list(TALK) if k.startswith(req.query.get("sid", "x") + ".")]; return web.json_response({})
+    TALK.pop(req.query.get("sid", "x"), None); return web.json_response({})
 
 
 @web.middleware

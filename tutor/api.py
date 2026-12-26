@@ -1,17 +1,20 @@
 """OpenRouter: распознавание, озвучка, репетитор. Один ключ из .env, цена каждого запроса копится в spent."""
 import asyncio
+import atexit
 import base64
 import json
 import os
+import sys
 import threading
+import time
 
 import httpx
 
-from . import ROOT
+from . import OUT, ROOT
 
 URL = "https://openrouter.ai/api/v1"
 STT = "microsoft/mai-transcribe-2.5"
-spent = {"usd": 0.0, "calls": 0}
+spent = {"usd": 0.0, "calls": 0, "by": {}}
 _lock = threading.Lock()
 
 
@@ -42,9 +45,17 @@ def headers():
     return auth("Authorization", "Bearer " + key()) | {"Content-Type": "application/json"}
 
 
-def count(usage: dict | None):
+def count(usage: dict | None, who: str = "прочее"):
     with _lock:
-        spent["usd"] += float((usage or {}).get("cost") or 0); spent["calls"] += 1
+        x = float((usage or {}).get("cost") or 0); spent["usd"] += x; spent["calls"] += 1; spent["by"][who] = spent["by"].get(who, 0) + x
+
+
+@atexit.register
+def _ledger():
+    """Расходы всех запусков: out/spent.jsonl."""
+    if spent["usd"]:
+        with open(OUT / "spent.jsonl", "a", encoding="utf8") as f:
+            f.write(json.dumps(dict(at=time.strftime("%Y-%m-%d %H:%M"), what=" ".join(map(os.path.basename, sys.argv[:3])), usd=round(spent["usd"], 5), calls=spent["calls"]), ensure_ascii=False) + "\n")
 
 
 _c = httpx.Client(timeout=90, http2=False, limits=httpx.Limits(max_connections=40))
@@ -83,12 +94,20 @@ def chat(model: str, messages: list, **kw) -> dict:
     return d
 
 
+def cached(model: str, messages: list) -> list:
+    """Claude берёт за уже прочитанное вдесятеро меньше, если отметить, где кончается неизменное: указание и прошлые реплики."""
+    if not model.startswith("anthropic/"):
+        return messages
+    mark = {0, max(0, len(messages) - 2)}
+    return [m | {"content": [{"type": "text", "text": m["content"], "cache_control": {"type": "ephemeral"}}]} if i in mark else m for i, m in enumerate(messages)]
+
+
 async def reply(http, models: list[str], messages: list, wait: float = 4):
     """Ответ собеседника по кусочкам. Модель молчит дольше wait секунд, ответила пустотой или ошибкой — сразу спрашиваем следующую."""
     said, err = False, None
     for m in models:
         try:
-            async with asyncio.timeout(wait) as limit, http.stream("POST", URL + "/chat/completions", headers=headers(), json={"model": m, "messages": messages, "stream": True, "reasoning": {"effort": "low"}, "max_tokens": 700, "usage": {"include": True}, "provider": {"sort": "latency"}}) as g:
+            async with asyncio.timeout(wait) as limit, http.stream("POST", URL + "/chat/completions", headers=headers(), json={"model": m, "messages": cached(m, messages), "stream": True, "reasoning": {"effort": "low"}, "max_tokens": 700, "usage": {"include": True}, "provider": {"sort": "latency"}}) as g:
                 if g.status_code != 200:
                     raise RuntimeError(f"{g.status_code} {(await g.aread())[:200]}")
                 async for l in g.aiter_lines():
@@ -96,7 +115,7 @@ async def reply(http, models: list[str], messages: list, wait: float = 4):
                         continue
                     d = json.loads(l[6:])
                     if d.get("usage"):
-                        count(d["usage"])
+                        count(d["usage"], m)
                     if d.get("error"):
                         raise RuntimeError(str(d["error"])[:200])
                     if x := (d["choices"][0]["delta"].get("content") or "") if d.get("choices") else "":

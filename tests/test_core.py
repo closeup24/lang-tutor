@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 sys.path.insert(0, "lab")
-from tutor import api, coach, cs, lexicon, ru  # noqa: E402
+from tutor import api, coach, commands, cs, lexicon, ru  # noqa: E402
 
 CS = {"rozhodnutí": "r o z ɦ o d n u c iː", "tři": "t r̝̊ ɪ", "řeka": "r̝ ɛ k a", "hrad": "ɦ r a t", "děkuji": "ɟ ɛ k u j ɪ", "město": "m ɲ ɛ s t o", "politika": "p o l ɪ t ɪ k a",
       "chléb": "x l ɛː p", "kde": "ɡ d ɛ", "policie": "p o l ɪ ts ɪ j ɛ", "většina": "v j ɛ tʃ ɪ n a", "banka": "b a ŋ k a", "dívka": "ɟ iː f k a", "auto": "a u t o"}
@@ -74,6 +74,8 @@ def test_guess_is_checked_by_rules():
     assert f("Он бил по мячу", "Она била по мячу") == "Он бил по мячу"                             # правка грамматики
     assert f("Налей мне сок", "Налей мне чай") == "Налей мне сок" and f("Да", "Да, конечно") == "Да"  # другое слово, другая длина
     assert f("Praga je krásná", "Praha je krásná", "cs") == "Praha je krásná"
+    assert f("Piju kávu s mléko", "Piju kávu s mlékem", "cs") == "Piju kávu s mléko" and f("Já mluvit česky", "Já mluvím česky", "cs") == "Já mluvit česky"      # грамматику догадка не трогает
+    assert f("To je mala ryba", "To je malá ryba", "cs") == "To je malá ryba"
 
 
 def test_repeat_is_recognised():
@@ -81,20 +83,44 @@ def test_repeat_is_recognised():
     assert le.again("Мишка бежит домой") == "Мышка бежит домой." and le.again("мишка") == "Мышка" and le.again("Мишка живёт в лесу") is None
 
 
+STRESS = fake("звонит", stress=dict(want=2, heard=1, verdict="error", score=9))
+sound = lambda v, score, w="дом": coach.issues(fake(w, phones=[dict(want="d", heard="t", verdict=v, kind="sound", score=score, start=0, end=.1)]), "ru")
+
+
 def test_lesson_corrects_then_praises():
-    r = fake("звонит", stress=dict(want=2, heard=1, verdict="error", score=9)); q = coach.issues(r, "ru"); le = coach.Lesson("ru")
+    q = coach.issues(STRESS, "ru"); le = coach.Lesson("ru")
     assert "звони\u0301т" in q[0]["text"] and "зво\u0301нит" in q[0]["text"]
-    say, stop = le.judge(r, q, True)
+    say, stop = le.judge(STRESS, q, "drill")
     assert stop and "звонит" in say and "второй слог" in say
     assert le.repeats("Он звонит мне") and not le.repeats("Не знаю")
-    assert le.judge(dict(words=[dict(text="звонит", verdict="ok", stress=None, phones=[])]), [], True)[0] in coach.GOOD["ru"]
+    assert le.judge(dict(words=[dict(text="звонит", verdict="ok", stress=None, phones=[])]), [], "drill")[0] in coach.GOOD["ru"]
 
 
-def test_lesson_does_not_nag():
-    r = fake("звонит", stress=dict(want=2, heard=1, verdict="error", score=9)); q = coach.issues(r, "ru"); le = coach.Lesson("ru")
-    assert [bool(le.judge(r, q, False)[0]) for _ in range(4)] == [True, True, False, False]      # одно слово — не больше двух раз
-    m = coach.issues(fake("дом", phones=[dict(want="d", heard="t", verdict="maybe", kind="sound", score=1, start=0, end=.1)]), "ru")
-    assert m and coach.Lesson("ru").judge(r, m, False) == ("", False)                              # «возможно» вслух не правим
+def test_modes_and_strictness():
+    q = coach.issues(STRESS, "ru")
+    assert all(coach.Lesson("ru").judge(STRESS, q, m, 3) == ("", False) for m in ("chat", "scene"))     # в беседе не перебиваем
+    le = coach.Lesson("ru"); assert [bool(le.judge(STRESS, q, "fix", 1)[0]) for _ in range(6)] == [True, False, True, False, False, False]      # не подряд и одно слово не больше двух раз
+    assert [[bool(coach.Lesson("ru").judge(fake("дом"), sound(v, s), "fix", p)[0]) for p in range(4)] for v, s in (("error", 9), ("error", 5), ("error", 1), ("maybe", 9))] == [[1, 1, 1, 1], [0, 1, 1, 1], [0, 0, 1, 1], [0, 0, 0, 1]]
+
+
+def test_dialog_moves():
+    le = coach.Lesson("ru"); assert le.move("Привет") == "начало"
+    le.remember("Я чинил велосипед весь день", "И как, поехал?")
+    assert le.move("А ты умеешь чинить?") == "ответ" and le.move("Он уже старый и скрипит на поворотах") not in coach.ASKS      # два вопроса подряд — допрос
+    le.move("Не спрашивай меня, расскажи сам что-нибудь"); assert le.quiet and all(le.move("Мне просто хочется тебя послушать сейчас") not in coach.ASKS for _ in range(12))
+    m = le.messages("Да", me=("Лев", "м"), scene="cafe"); assert "официант" in m[0]["content"] and m[-1]["content"] == "Да"
+
+
+@pytest.mark.parametrize("t,want", [("Не придирайся!", {"pick": "=0"}), ("Говори помедленнее, пожалуйста", {"rate": "-1"}), ("Давай по-чешски", {"lang": "cs"}), ("Давай потренируемся", {"mode": "drill"}), ("Поправляй всё", {"pick": "=3", "mode": "fix"}), ("Mluv pomaleji, prosím", {"rate": "-1"}),
+                                    ("Давай сыграем сценку в кафе", {"mode": "scene", "scene": "cafe"}), ("Мама говорит быстро, а папа медленно", None), ("Начальник вечно ко мне придирается", None), ("По-чешски", None), ("Вчера я тренировался в зале", None)])
+def test_commands(t, want):
+    d, sure = commands.find(t); assert (d if sure else None) == want
+
+
+def test_command_changes_only_what_differs():
+    now = dict(mode="chat", pick=0, rate=-3, lang="ru")
+    assert commands.apply({"pick": "-1"}, now) == {} and commands.apply({"rate": "+1", "lang": "cs"}, now) == {"rate": -2, "lang": "cs"}
+    assert coach.done("ru", {"rate": -2}, now) == coach.DONE["ru"]["rate+"] and coach.done("ru", {}, now) == coach.DONE["ru"]["same"]
 
 
 @pytest.fixture(scope="module", params=["ru", "cs"])
