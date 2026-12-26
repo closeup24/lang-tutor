@@ -342,6 +342,60 @@ def test_keys_wait_for_owner(base):
     assert "Анна" in base.deliver({"AZURE_SPEECH_REGION": "northeurope"}) and len(base.wallet(boss["id"])) == 2
 
 
+def test_guest_on_owner_keys(base):
+    """Человек «за мой счёт» сразу работает на ключах хозяина; свой ключ важнее; пару Azure из разных рук не собираем; передумал хозяин — ключей нет."""
+    boss = base.who(base.join(base.invite(None, admin=True), "Анна", "длинный пароль")); full = {"OPENROUTER_API_KEY": "sk-boss", "AZURE_SPEECH_KEY": "az-boss", "AZURE_SPEECH_REGION": "northeurope", "ELEVENLABS_API_KEY": "el-boss"}
+    s = base.join(base.invite(boss["id"], payer=boss["id"]), "Гость", "длинный пароль"); see = lambda: base.purse(base.who(s)); assert see() == ({}, frozenset(), "Анна")      # ключи хозяин ещё не прислал
+    base.deliver(full); assert see() == (full, frozenset(full), "Анна") and base.purse(boss) == (full, frozenset(), "")
+    g = base.who(s)["id"]; base.set_key(g, "OPENROUTER_API_KEY", "sk-own"); base.set_key(g, "AZURE_SPEECH_REGION", "westeurope")
+    assert see() == ({"OPENROUTER_API_KEY": "sk-own", "AZURE_SPEECH_REGION": "westeurope", "ELEVENLABS_API_KEY": "el-boss"}, {"ELEVENLABS_API_KEY"}, "Анна")
+    base.put("update user set off=1 where id=?", boss["id"]); assert see()[1:] == (frozenset(), ""); base.put("update user set off=0, payer=0"); assert "ELEVENLABS_API_KEY" not in see()[0]
+    alone = base.who(base.join(base.invite(boss["id"]), "Сам", "длинный пароль")); assert base.purse(alone) == ({}, frozenset(), "") and not base.invited(base.invite(1, admin=True, payer=1))["payer"]
+
+
+def test_old_base_learns_who_pays(base):
+    """База, начатая раньше, получает новый столбец, люди остаются и платят сами."""
+    import sqlite3
+    base.HOME.mkdir(parents=True, exist_ok=True); c = sqlite3.connect(base.HOME / "tutor.sqlite3")
+    c.executescript("create table user(id integer primary key, name text, key text unique, pass text, admin int default 0, off int default 0, at int, prefs text default '{}'); create table invite(hash text primary key, by int, at int, till int, note text default '', admin int default 0, used int); insert into user(name,key,admin) values('Анна','анна',1); insert into invite(hash,till) values('x',9999999999)"); c.close()
+    assert base.one("select name,payer from user") == dict(name="Анна", payer=0) and base.one("select payer from invite")["payer"] == 0
+
+
+def test_owner_pays_and_sees_it(base, monkeypatch):
+    """Сайт целиком: приглашение «за мой счёт» → человек вошёл, всё подключено, значений ключей ему не показали, расход виден хозяину, переключатель забирает ключи сразу."""
+    import asyncio
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    import site_api
+    monkeypatch.setenv("LT_SITE", "1"); monkeypatch.setattr(base, "SITE", True); boss = base.join(base.invite(None, admin=True), "Анна", "длинный пароль"); base.deliver({"OPENROUTER_API_KEY": "sk-boss"})
+
+    async def go():
+        app = web.Application(middlewares=[site_api.door]); app.add_routes(site_api.R)
+
+        async def buy(_): api.count({"cost": .25}); api.count({"cost": 0}); return web.Response(text=api.env("OPENROUTER_API_KEY") or "нет")
+        app.router.add_get("/api/buy", buy)
+        async with TestClient(TestServer(app)) as c:
+            async def ask(who, path, d=None):
+                r = await (c.get(path, headers={"Cookie": f"lt={who}"}) if d is None else c.post(path, json=d, headers={"Cookie": f"lt={who}"})); t = await r.text(); return json.loads(t) if t[:1] in "{[" else t
+            t = (await ask(boss, "/api/people", dict(invite="Другу", paid=True)))["token"]; assert (await (await c.get("/api/invited?token=" + t)).json()) == dict(note="Другу", paid=True)
+            z = (await ask(boss, "/api/people"))["invites"][0]; await ask(boss, "/api/people", dict(pending=z["id"], paid=False)); assert not base.invited(t)["payer"]; await ask(boss, "/api/people", dict(pending=z["id"], paid=True))
+            guest = base.join(t, "Гость", "длинный пароль"); g = base.who(guest)["id"]; me = await ask(guest, "/api/me")
+            assert me["host"] == "Анна" and me["keys"]["OPENROUTER_API_KEY"] == "хозяина" and "sk-boss" not in json.dumps(me) and (await ask(boss, "/api/me"))["keys"]["OPENROUTER_API_KEY"] == "свой"
+            assert [await ask(w, "/api/buy") for w in (guest, guest, boss)] == ["sk-boss"] * 3
+            row = lambda d: {x["name"]: (x["paid"], x["usd"]) for x in d["people"]}; assert row(await ask(boss, "/api/people")) == {"Анна": (0, .25), "Гость": (1, .5)}
+            assert "только хозяин" in await ask(guest, "/api/people", dict(user=g, paid=True))
+            await ask(boss, "/api/people", dict(user=g, paid=False)); assert await ask(guest, "/api/buy") == "нет" and (await ask(guest, "/api/me"))["host"] == ""
+    asyncio.run(go())
+
+
+def test_guest_is_told_whom_to_ask():
+    """Кончились деньги или предел: хозяину — где пополнить, гостю — кому сказать, без ссылок в чужой кабинет."""
+    say = lambda status, text="{…}", who="OpenRouter": str(api.failed("Собеседник", who, status, text)); assert "openrouter.ai/settings/credits" in say(402) and "предела расходов" in say(403, "Key limit exceeded") and "подожди" in say(402, "openrouter_in_flight_budget") and "прав" in say(403)
+    a, b = api.lent.set(frozenset({"OPENROUTER_API_KEY"})), api.host.set("Анна")
+    try: assert all("платит: Анна" in t and "openrouter.ai" not in t for t in (say(401), say(402), say(403, "Key limit exceeded"))) and "Анна" not in say(429) and "Анна" not in say(401, who="ElevenLabs")
+    finally: api.lent.reset(a); api.host.reset(b)
+
+
 # ---------- тренировка звуков ----------
 @pytest.mark.parametrize("code", LANGS)
 def test_drills_match_reading_rules(code):

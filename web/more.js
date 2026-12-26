@@ -9,7 +9,7 @@ function morePage() {
   const pickName = C.picks[S.pick]?.name || "обычно";
   const rateLbl = typeof RATE !== "undefined" ? RATE[S.rate] : "обычный";
   const orKey = ME.keys?.OPENROUTER_API_KEY;
-  const keySummary = orKey === "свой" ? "OpenRouter подключён" : orKey === "с компьютера" ? "OpenRouter из .env" : "Нужен ключ OpenRouter";
+  const keySummary = orKey === "свой" ? "OpenRouter подключён" : orKey === "с компьютера" ? "OpenRouter из .env" : ME.host ? orKey ? `Всё подключено, платит ${ME.host}` : hostKeys() : "Нужен ключ OpenRouter";
   const pairText = native() === target() ? tint(target()) : `${tint(native())} → ${tint(target())}`;
 
   const priceHeader = h("div", {},
@@ -28,9 +28,9 @@ function morePage() {
     rowLink("layers", "Устройство и проверки", "Путь фразы, указания, «Проверь сам»", "#inside", "sky"),
 
     h("h2", {}, "Мой профиль"),
-    rowLink("key", "Ключи и сервисы", keySummary, "#me", orKey ? "neutral" : "sun"),
+    rowLink("key", "Ключи и сервисы", keySummary, "#me", orKey || ME.host ? "neutral" : "sun"),
     rowLink("globe", "Языки и папки", `${pairText} · ${plural(ME.folders.length, "папка", "папки", "папок")}`, () => pairSheet(), "neutral"),
-    (ME.site || ME.user?.admin) && rowLink("user", ME.site ? "Люди, пароль и выход" : "Оценки и приложение", ME.site ? ME.user.name : "Обновить рейтинги и установить на телефон", "#me", "neutral"));
+    (ME.site || ME.user?.admin) && rowLink("user", ME.site ? ME.user.admin ? "Люди, пароль и выход" : "Пароль и выход" : "Оценки и приложение", ME.site ? ME.user.name : "Обновить рейтинги и установить на телефон", "#me", "neutral"));
 
   fill(box, pageHead("Ещё", "sky", "gears", priceHeader, ME.site ? h("span", {}, ME.user.name) : ""), body);
 }

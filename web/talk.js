@@ -551,7 +551,7 @@ function drawTalk(){
   const kb=$("#key-bar");
   if(kb){
     kb.hidden=paid;
-    if(!paid) fill(kb,h("span",{},"Для разговора нужен ключ OpenRouter"),h("button",{class:"key-link",onclick:addKey},"Добавить ключ"));
+    if(!paid) fill(kb,h("span",{},ME.host ? hostKeys() : "Для разговора нужен ключ OpenRouter"),!ME.host && h("button",{class:"key-link",onclick:addKey},"Добавить ключ"));
   }
   $("#after-talk").hidden=!has;
   if(has) fill($("#after-talk"),h("button",{onclick:summary},"Итоги"),h("button",{onclick:()=>fresh()},"С чистого листа"));

@@ -1,6 +1,6 @@
 """Хранилище: люди, приглашения, ключи, папки по паре языков, слова, реплики и записи голоса. Всё в data/tutor.sqlite3 и data/voice/.
 
-python -m tutor.store invite [admin]    ссылка-приглашение (одноразовая, на трое суток); первому человеку на сайте — admin
+python -m tutor.store invite [admin|paid]   ссылка-приглашение (одноразовая, на трое суток): admin — первому человеку на сайте, paid — человек работает на ключах хозяина
 python -m tutor.store keys              ключи хозяина сайта, JSON на вводе; хозяин ещё не зашёл — подождут его (зовёт hosting/deploy.ps1 -Keys)
 python -m tutor.store export            все беседы одним текстом для разбора агентом: out/journal.md
 python -m tutor.store backup <файл>     согласованная копия базы (записи голоса копируй папкой data/voice)
@@ -26,8 +26,9 @@ HOME = Path(os.environ.get("LT_HOME") or DATA)
 SITE = os.environ.get("LT_SITE") == "1"               # сайт: вход по паролю, у каждого свои ключи. Без этого — один хозяин на своём компьютере
 DAY = 86400
 TABLES = """
-create table if not exists user(id integer primary key, name text, key text unique, pass text, admin int default 0, off int default 0, at int, prefs text default '{}');
-create table if not exists invite(hash text primary key, by int, at int, till int, note text default '', admin int default 0, used int);
+create table if not exists user(id integer primary key, name text, key text unique, pass text, admin int default 0, off int default 0, at int, prefs text default '{}', payer int default 0);
+create table if not exists invite(hash text primary key, by int, at int, till int, note text default '', admin int default 0, used int, payer int default 0);
+create table if not exists spend(payer int, user int, day int, usd real, primary key(payer, user, day));
 create table if not exists session(hash text primary key, user int, at int, till int);
 create table if not exists secret(user int, name text, value blob, primary key(user, name));
 create table if not exists folder(id integer primary key, user int, native text, target text, at int, prefs text default '{}', unique(user, native, target));
@@ -50,6 +51,9 @@ def db() -> sqlite3.Connection:
         HOME.mkdir(parents=True, exist_ok=True)
         _db = sqlite3.connect(HOME / "tutor.sqlite3", check_same_thread=False, isolation_level=None); _db.row_factory = sqlite3.Row
         _db.executescript("pragma journal_mode=wal; pragma foreign_keys=off; pragma busy_timeout=5000;" + TABLES)
+        for t in ("user", "invite"):                   # базы, начатые до 26.12.2026: тогда каждый платил сам
+            if "payer" not in {r["name"] for r in _db.execute(f"pragma table_info({t})")}:
+                _db.execute(f"alter table {t} add column payer int default 0")
     return _db
 
 
@@ -107,9 +111,10 @@ def owner() -> dict:
     return one("select * from user where id=1") or one("select * from user where id=?", put("insert into user(id,name,key,admin,at) values(1,'я','',1,?)", int(time.time())))
 
 
-def invite(by: int | None, note: str = "", admin: bool = False, days: int = 3) -> str:
+def invite(by: int | None, note: str = "", admin: bool = False, days: int = 3, payer: int = 0) -> str:
+    """payer — чьими ключами будет пользоваться человек; 0 — своими."""
     t = secrets.token_urlsafe(24); now = int(time.time())
-    put("insert into invite(hash,by,at,till,note,admin) values(?,?,?,?,?,?)", _hash(t), by, now, now + days * DAY, note[:60], int(admin)); return t
+    put("insert into invite(hash,by,at,till,note,admin,payer) values(?,?,?,?,?,?,?)", _hash(t), by, now, now + days * DAY, note[:60], int(admin), 0 if admin else payer); return t
 
 
 def invited(token: str) -> dict:
@@ -128,7 +133,7 @@ def join(token: str, name: str, password: str) -> str:
         r = invited(token)
         if one("select 1 from user where key=?", name.casefold()):
             raise Refused("Такое имя уже занято")
-        u = put("insert into user(name,key,pass,admin,at) values(?,?,?,?,?)", name, name.casefold(), p, r["admin"], int(time.time()))
+        u = put("insert into user(name,key,pass,admin,at,payer) values(?,?,?,?,?,?)", name, name.casefold(), p, r["admin"], int(time.time()), r["payer"])
         put("update invite set used=? where hash=?", u, r["hash"])
         if r["admin"]:
             put("update secret set user=? where user=0", u)       # ключи, которые прислали до первого входа
@@ -192,9 +197,14 @@ def set_key(user: int, name: str, value: str):
     put("insert into secret values(?,?,?) on conflict(user,name) do update set value=excluded.value", user, name, _box().encrypt(v.encode()))
 
 
+def chief() -> dict:
+    """Хозяин сайта; не зашёл ещё ни разу — id 0."""
+    return one("select id,name from user where admin=1 and off=0 order by id") or dict(id=0, name="")
+
+
 def deliver(new: dict) -> str:
     """Ключи с компьютера хозяина. Значений не печатаем."""
-    u = one("select id,name from user where admin=1 and off=0 order by id") or dict(id=0, name="")
+    u = chief()
     for k, v in new.items():
         set_key(u["id"], k, str(v))
     return f"Ключей: {len(new)}. " + (f"Они у «{u['name']}»" if u["id"] else "Подождут первого входа хозяина")
@@ -203,6 +213,21 @@ def deliver(new: dict) -> str:
 def wallet(user: int) -> dict[str, str]:
     r = q("select name,value from secret where user=?", user); b = _box() if r else None
     return {x["name"]: b.decrypt(x["value"]).decode() for x in r}
+
+
+def purse(user: dict) -> tuple[dict[str, str], frozenset, str]:
+    """Чем человек платит: → (ключи, какие из них чужие, кто платит). Свой ключ важнее; чего нет — берём у того, кто взял человека на свой счёт."""
+    own = wallet(user["id"]); host = one("select id,name from user where id=? and off=0", user["payer"]) if user["payer"] else None
+    if not host:
+        return own, frozenset(), ""
+    azure = any(k.startswith("AZURE_") for k in own)           # ключ и регион Azure — пара: из разных рук они друг другу не подойдут
+    lent = {k: v for k, v in wallet(host["id"]).items() if k not in own and not (azure and k.startswith("AZURE_"))}
+    return own | lent, frozenset(lent), host["name"]
+
+
+def spend(payer: int, user: int, usd: float):
+    """Кто на чьих ключах сколько потратил, по дням."""
+    put("insert into spend values(?,?,?,?) on conflict(payer,user,day) do update set usd=usd+excluded.usd", payer, user, int(time.time()) // DAY, usd)
 
 
 # ---------- папка: родной язык → изучаемый ----------
@@ -483,7 +508,7 @@ if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "invite":
         base = next((o.strip().rstrip("/") for o in os.environ.get("LT_ORIGINS", "").split(",") if o.strip()), "https://адрес-сайта")
-        print(f"{base}/#join/{invite(None, admin='admin' in sys.argv)}")
+        print(f"{base}/#join/{invite(None, admin='admin' in sys.argv, payer=chief()['id'] if 'paid' in sys.argv else 0)}")
     elif cmd == "keys":
         print(deliver({k: v for k, v in json.load(sys.stdin).items() if k in KEYS and v}))
     elif cmd == "backup" and len(sys.argv) == 3:

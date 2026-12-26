@@ -299,6 +299,10 @@ mark { background: var(--sun); color: var(--ink); border-radius: 4px; padding: 0
 .key-state.good { color: var(--ok); }
 .key-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .keylist button { flex: none; }
+.keylist li:has(.pays) { flex-wrap: wrap; }
+.keylist li:has(.pays) > div { flex: 1; min-width: 0; }
+.pays { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 0; background: none; color: inherit; font-size: 16px; font-weight: 550; --field: var(--paper); }
+.add + .pays { margin-top: 10px; }
 #me-page section + section { margin-top: 28px; padding-top: 22px; border-top: 1px solid var(--line); }
 #me-page section > h2 { margin: 0 0 10px; }
 #me-page section > p + p, #me-page section > p + .row, #me-page .keylist + .add { margin-top: 10px; }

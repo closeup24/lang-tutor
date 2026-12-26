@@ -11,22 +11,26 @@ const KEYS = [
 ];
 
 const addKey = () => { const [k, n, , url] = KEYS[0]; keySheet(k, n, url); };     // главный ключ — сразу окно, без захода в «Ключи»
-const keyAsk = text => h("div", "key-inline", h("small", {}, text), h("button", { class: "chip-btn", onclick: addKey }, "Добавить ключ"));
+const hostKeys = () => `Разговор заработает, когда ключи добавит ${ME.host}.`;     // за человека платят, но самих ключей ещё нет: ему вводить нечего
+const keyAsk = text => h("div", "key-inline", h("small", {}, ME.host ? hostKeys() : text), !ME.host && h("button", { class: "chip-btn", onclick: addKey }, "Добавить ключ"));
 
 async function mePage() {
   const box = $("#me-page"); box.className = "other";
   const u = ME.user, sect = (t, ...x) => h("section", {}, h("h2", {}, t), ...x);
-  const keyState = st => st === "свой" ? ["подключён", true] : st === "с компьютера" ? ["из .env", true] : ["не задан", false];
+  const keyState = st => st === "свой" ? ["подключён", true] : st === "хозяина" ? [`платит ${ME.host}`, true] : st === "с компьютера" ? ["из .env", true] : ["не задан", false];
   const row = ([k, n, d, url, where]) => {
-    const st = ME.keys[k], [label, ok] = keyState(st), main = !ok && k === "OPENROUTER_API_KEY";
+    const st = ME.keys[k], [label, ok] = keyState(st), main = !ok && !ME.host && k === "OPENROUTER_API_KEY";
     return h("li", {},
       h("div", {}, h("b", {}, n), h("span", { class: "key-state" + (ok ? " good" : "") }, label), h("small", {}, d)),
-      h("button", { class: main ? "primary" : "chip-btn", onclick: () => keySheet(k, n, url, where) }, ok ? "Сменить" : "Добавить"));
+      h("button", { class: main ? "primary" : "chip-btn", onclick: () => keySheet(k, n, url, where) }, st === "хозяина" ? "Вписать свой" : ok ? "Сменить" : "Добавить"));
   };
   const [first, ...rest] = KEYS.filter(([k]) => u.admin || !k.startsWith("ARTIFICIAL"));
 
   const body = h("div", "page-wrap page-content",
-    sect("Ключи",
+    ME.host ? sect("Ключи",
+      h("p", {}, ME.keys.OPENROUTER_API_KEY ? `Вводить ничего не нужно: все модели и голоса уже подключены, за них платит ${ME.host}.` : `Вводить ничего не нужно. ${hostKeys()} Звуки можно тренировать уже сейчас.`),
+      h("details", {}, h("summary", {}, "Перейти на свои ключи"), h("ul", "keylist", [first, ...rest].map(row))))
+    : sect("Ключи",
       h("p", "dim", ME.site
         ? "У каждого здесь свои ключи: разговор оплачиваешь ты сам. Храним их зашифрованными и никому не показываем."
         : "На этом компьютере ключи берутся из файла .env. Здесь можно вписать другие — они важнее."),
@@ -76,26 +80,34 @@ function passSheet() {
     h("p", "dim", "На остальных устройствах придётся войти заново."));
 }
 
+const payer = (on, set) => {     // переключатель «за мой счёт»
+  const b = h("button", { class: "pays", role: "switch", "aria-checked": String(!!on), onclick: () => busy(b, () => set(b.getAttribute("aria-checked") !== "true")) }, h("span", {}, "За мой счёт"), h("i", "dr-switch"));
+  b.put = v => b.setAttribute("aria-checked", String(!!v)); return b;
+};
+
 async function people(p) {
   const again = () => people(p), d = await api("api/people").catch(e => { p.append(h("p", "trouble", e.message)); });
   if (!d) return;
-  const note = h("input", { placeholder: "Для кого", maxlength: 60, "aria-label": "Для кого приглашение" });
+  const note = h("input", { placeholder: "Для кого", maxlength: 60, "aria-label": "Для кого приглашение" }), mine = payer(true, async v => mine.put(v));
   fill(p, h("h2", {}, "Люди"),
     h("ul", "keylist",
       d.people.map(x => h("li", {},
-        h("div", {}, h("b", {}, x.name), x.admin ? h("span", "key-state good", "хозяин") : x.off ? h("span", "key-state", "отключён") : "", h("small", {}, x.seen ? "входил " + when(x.seen) : "ещё не входил")),
-        !x.admin && h("button", { class: "chip-btn", onclick: e => busy(e.currentTarget, () => api("api/people", { user: x.id, off: !x.off }).then(again)) }, x.off ? "Включить" : "Отключить"))),
+        h("div", {}, h("b", {}, x.name), x.admin ? h("span", "key-state good", "хозяин") : x.off ? h("span", "key-state", "отключён") : "", h("small", {}, (x.seen ? "входил " + when(x.seen) : "ещё не входил") + (x.usd ? ` · ${usd(x.usd)} за 30 дней` : ""))),
+        !x.admin && h("button", { class: "chip-btn", onclick: e => busy(e.currentTarget, () => api("api/people", { user: x.id, off: !x.off }).then(again)) }, x.off ? "Включить" : "Отключить"),
+        !x.admin && payer(x.paid, v => api("api/people", { user: x.id, paid: v }).then(again)))),
       d.invites.map(x => h("li", {},
         h("div", {}, h("b", {}, x.note || "Приглашение"), h("span", "key-state", "ждёт"), h("small", {}, "до " + when(x.till).replace("сегодня", "сегодняшнего дня"))),
-        h("button", { class: "chip-btn", onclick: e => busy(e.currentTarget, () => api("api/people", { revoke: x.id }).then(again)) }, "Отозвать")))),
+        h("button", { class: "chip-btn", onclick: e => busy(e.currentTarget, () => api("api/people", { revoke: x.id }).then(again)) }, "Отозвать"),
+        payer(x.paid, v => api("api/people", { pending: x.id, paid: v }).then(again))))),
     h("div", "add", note, h("button", { class: "primary", onclick: e => busy(e.currentTarget, async () => {
-      const { token } = await api("api/people", { invite: note.value }), url = `${location.origin}/#join/${token}`;
+      const { token } = await api("api/people", { invite: note.value, paid: mine.getAttribute("aria-checked") === "true" }), url = `${location.origin}/#join/${token}`;
       const i = h("input", { value: url, readonly: true, "aria-label": "Ссылка-приглашение", onclick: () => i.select() });
       await again();
       sheet("Приглашение готово",
         h("p", {}, "Ссылка одноразовая и живёт трое суток. Показываю её один раз — скопируй и отправь."),
         h("div", "add", i, h("button", { class: "primary", onclick: async ev => { await navigator.clipboard.writeText(url); ev.currentTarget.textContent = "Скопировано"; } }, "Копировать")));
-    }) }, "Пригласить")));
+    }) }, "Пригласить")),
+    mine, h("p", "dim", "«За мой счёт» — человек ничего не вводит: все модели и голоса работают на твоих ключах. Самих ключей он не увидит."));
 }
 
 /* ---------- вход и приглашение ---------- */
@@ -130,9 +142,9 @@ async function gatePage(token) {
 
   if (joining) {
     try {
-      await api("api/invited?token=" + encodeURIComponent(token || ""));
+      const { paid } = await api("api/invited?token=" + encodeURIComponent(token || ""));
       fill(entry, h("h1", {}, "Добро пожаловать!"), h("p", {}, "Приглашение действует. Придумай имя и пароль для входа."),
-        form, h("small", {}, "Дальше понадобится свой ключ OpenRouter — подскажу, где его взять."));
+        form, h("small", {}, paid ? "Больше ничего не понадобится: всё уже подключено." : "Дальше понадобится свой ключ OpenRouter — подскажу, где его взять."));
     } catch (e) {
       if (e.message === LOST) return fill(entry, h("h1", {}, "Нет связи"), h("p", {}, "Проверь интернет и нажми «Ещё раз»."), h("button", { class: "primary full", onclick: () => gatePage(token) }, "Ещё раз"));
       fill(entry, h("h1", {}, "Приглашение уже не действует"),

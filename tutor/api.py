@@ -23,6 +23,9 @@ meter = contextvars.ContextVar("meter", default=None)       # сколько с�
 
 
 wallet = contextvars.ContextVar("wallet", default=None)     # ключи того, чей это запрос; на сайте других и не берём
+lent = contextvars.ContextVar("lent", default=frozenset())  # какие из них чужие: человек работает за счёт хозяина сайта
+host = contextvars.ContextVar("host", default="")           # кто за него платит
+tally = contextvars.ContextVar("tally", default=None)       # куда записать расход этого человека
 
 
 def env(name: str) -> str | None:
@@ -49,7 +52,7 @@ def plain(e: BaseException) -> str:
 def key() -> str:
     if k := env("OPENROUTER_API_KEY"):
         return k
-    raise RuntimeError("Нет ключа OpenRouter: добавь его в разделе «Ключи»")
+    raise RuntimeError(f"Ключей ещё нет: разговор заработает, когда их добавит {host.get()}" if host.get() else "Нет ключа OpenRouter: добавь его в разделе «Ключи»")
 
 
 NETWORK = "network"                                  # вместо ключа: его добавит сама сеть (облачная сессия, Network secrets), заголовок не шлём
@@ -67,8 +70,14 @@ def failed(what: str, who: str | None, status: int, text: str) -> RuntimeError:
     """Отказ сервиса человеческими словами: что случилось и что сделать."""
     if status == 404 and "max price" in text:
         return TooDear(f"{what}: модель подорожала выше потолка, отвечает запасная. Сверь цены: python -m tutor.models")
-    say = {401: "ключ не подошёл", 402: "на счету кончились деньги" + (" — пополни: openrouter.ai/settings/credits" if who == "OpenRouter" else ""), 403: "ключу не хватает прав", 429: "слишком много запросов, подожди минуту"}.get(status)
-    return RuntimeError(f"{what}, {who or 'нет ключа'}: {say or f'сбой {status}. {text[:200]}'}")
+    from . import models
+    if status == 402 and "in_flight" in text:          # денег хватает, но слишком много сразу
+        status = 429
+    limit = status == 403 and "limit" in text.lower(); router = who == models.OR
+    say = {401: "ключ не подошёл", 402: "на счету кончились деньги" + " — пополни: openrouter.ai/settings/credits" * router, 403: ("ключ дошёл до своего предела расходов" + " — подними его: openrouter.ai/settings/keys" * router) if limit else "ключу не хватает прав"}.get(status)
+    if say and lent.get() & set(models.NEED.get(who, ())):      # ключ чужой: сам человек тут ничего не исправит
+        say = say.split(" — ")[0] + f". Скажи об этом тому, кто платит: {host.get()}"
+    return RuntimeError(f"{what}, {who or 'нет ключа'}: {say or ('слишком много запросов, подожди минуту' if status == 429 else f'сбой {status}. {text[:200]}')}")
 
 
 def count(usage: dict | None, who: str = "прочее"):
@@ -76,6 +85,8 @@ def count(usage: dict | None, who: str = "прочее"):
         x = float((usage or {}).get("cost") or 0); spent["usd"] += x; spent["calls"] += 1; spent["by"][who] = spent["by"].get(who, 0) + x
         if (m := meter.get()) is not None:
             m["usd"] += x
+    if x and (t := tally.get()):
+        t(x)
 
 
 @atexit.register

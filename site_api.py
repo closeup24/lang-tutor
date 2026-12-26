@@ -53,9 +53,9 @@ async def me(req):
     u = req["user"]
     if not u:
         return ok(site=True, user=None)
-    f = pair(req); w = api.wallet.get() or {}
+    f = pair(req); w = api.wallet.get() or {}; lent = api.lent.get()
     return ok(site=store.SITE, user=dict(id=u["id"], name=u["name"], admin=bool(u["admin"])), pair=f"{f['native']}-{f['target']}", folders=[dict(pair=f"{x['native']}-{x['target']}", words=x["words"], said=x["said"]) for x in store.folders(u["id"])],
-              prefs=store.prefs("user", u["id"]), folder=store.prefs("folder", f["id"]), keys={k: "свой" if k in w else "с компьютера" if api.env(k) else "" for k in store.KEYS})
+              prefs=store.prefs("user", u["id"]), folder=store.prefs("folder", f["id"]), host=api.host.get(), keys={k: "хозяина" if k in lent else "свой" if k in w else "с компьютера" if api.env(k) else "" for k in store.KEYS})
 
 
 @R.post("/api/login")
@@ -71,7 +71,7 @@ async def login(req):
 async def invited(req):
     failed = slow_down(req)
     try:
-        return ok(note=store.invited(req.query.get("token", ""))["note"])
+        r = store.invited(req.query.get("token", "")); return ok(note=r["note"], paid=bool(r["payer"]))
     except store.Refused:
         failed(); raise
 
@@ -107,17 +107,21 @@ def boss(req):
 
 @R.get("/api/people")
 async def people(req):
-    boss(req)
-    return ok(people=store.q("select id,name,admin,off,at,(select max(at) from session where user=user.id) seen from user order by at"), invites=store.q("select substr(hash,1,12) id,note,till from invite where used is null and till>? order by at desc", int(time.time())))
+    """Люди и приглашения; usd — сколько человек потратил за 30 дней на ключах того, кто спрашивает."""
+    u = boss(req); now = int(time.time())
+    return ok(people=store.q("select id,name,admin,off,at,payer>0 paid,(select max(at) from session where user=user.id) seen,(select sum(usd) from spend where payer=? and user=user.id and day>?) usd from user order by at", u["id"], now // store.DAY - 30), invites=store.q("select substr(hash,1,12) id,note,till,payer>0 paid from invite where used is null and till>? order by at desc", now))
 
 
 @R.post("/api/people")
 async def people_do(req):
     u = boss(req); d = await req.json()
     if "invite" in d:
-        return ok(token=store.invite(u["id"], str(d["invite"])))
+        return ok(token=store.invite(u["id"], str(d["invite"]), payer=u["id"] if d.get("paid") else 0))
     if "revoke" in d:
         store.put("delete from invite where substr(hash,1,12)=?", str(d["revoke"])); return ok()
+    if "paid" in d:                                    # взять человека на свой счёт или вернуть его на свои ключи
+        payer = u["id"] if d["paid"] else 0
+        store.put("update invite set payer=? where substr(hash,1,12)=? and admin=0", payer, str(d["pending"])) if "pending" in d else store.put("update user set payer=? where id=? and admin=0", payer, int(d["user"])); return ok()
     if d.get("user") == u["id"]:
         raise store.Refused("Себя отключить нельзя")
     store.put("update user set off=? where id=?", int(bool(d["off"])), int(d["user"])); store.put("delete from session where user=?", int(d["user"])); return ok()
@@ -335,7 +339,10 @@ async def door(req, handler):
         raise web.HTTPUnauthorized(text="Нужно войти")
     if u and req.query.get("me", str(u["id"])) != str(u["id"]):
         raise web.HTTPUnauthorized(text="В этом браузере вошёл другой человек — войди снова")
-    api.wallet.set(store.wallet(u["id"]) if u else {})
+    keys, lent, host = store.purse(u) if u else ({}, frozenset(), "")
+    api.wallet.set(keys); api.lent.set(lent); api.host.set(host)
+    if u and store.SITE:
+        api.tally.set(lambda usd, payer=u["payer"] if lent else u["id"], who=u["id"]: store.spend(payer, who, usd))
     try:
         return await handler(req)
     except store.Refused as e:
