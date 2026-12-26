@@ -438,7 +438,7 @@ async function call(){
     if($("#log").children.length) {rest(); follow()} else turn(null,true);
   } catch(e){
     if(rev!==T.open) return;
-    finish(true); sheet("Микрофон",h("p",{},micError(e)),h("button",{class:"primary",onclick:()=>closeAll(call)},"Попробовать снова"));
+    finish(true); micSheet(e,call);
   }
 }
 function fresh(quiet){
@@ -551,7 +551,7 @@ function drawTalk(){
   const kb=$("#key-bar");
   if(kb){
     kb.hidden=paid;
-    if(!paid) fill(kb,h("span",{},"Для разговора нужен ключ OpenRouter"),h("button",{class:"key-link",onclick:()=>jump("me")},"Добавить ключ"));
+    if(!paid) fill(kb,h("span",{},"Для разговора нужен ключ OpenRouter"),h("button",{class:"key-link",onclick:addKey},"Добавить ключ"));
   }
   $("#after-talk").hidden=!has;
   if(has) fill($("#after-talk"),h("button",{onclick:summary},"Итоги"),h("button",{onclick:()=>fresh()},"С чистого листа"));
@@ -609,9 +609,4 @@ function moreSheet(){
     h("h3",{},"Другие модели"),h("div","row",[["stt","Кто слушает слова"],["guess","Кто угадывает смысл"]].map(([s,t])=>
       h("button",{onclick:()=>sheet(t,soon(),modelList(s))},`${t} · ${chosen(s).name}`))),
     h("button",{class:"link",onclick:()=>jump("inside")},"Как всё устроено"),h("button",{class:"link",onclick:()=>jump("inside/agents")},"Какие указания у моделей"));
-}
-function needKey(){
-  sheet("Нужен ключ",h("p",{},"Разговор оплачивается твоим ключом OpenRouter. Час стоит около "+usd(hourly())+"."),
-    h("p",{},"Заведи ключ в ",h("a",{href:"https://openrouter.ai/keys",target:"_blank",rel:"noopener"},"OpenRouter")," и поставь предел расходов, например $5."),
-    h("button",{class:"primary",onclick:()=>jump("me")},"Добавить ключ"));
 }

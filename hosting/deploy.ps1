@@ -30,7 +30,7 @@ function Invoke-Remote([string]$command) {
 function Send-Remote([string]$text, [string]$command) {
     # base64 -di пропускает метку, которую старый PowerShell 5.1 приписывает к началу
     [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text)) | & ssh @ssh $server "base64 -di | $command"
-    if ($LASTEXITCODE -ne 0) { throw 'Сервер не принял присланное.' }
+    if ($LASTEXITCODE -ne 0) { throw "Не вышло: код $LASTEXITCODE" }
 }
 
 if ($Status) { Invoke-Remote "sudo -n bash $release status"; return }
@@ -47,15 +47,16 @@ if ($Keys) {
     return
 }
 
-# Выпуск: общий замок сервера, свежий release.sh (только LF: его исполняет bash) и адрес для Caddy
+# Выпуск одной командой на сервере: общий замок, свежий release.sh и адрес для Caddy.
+# Замок снимает сама эта команда, и связь ей не нужна: оборвётся ssh — выпуск дойдёт до конца, а соседи не останутся запертыми
 $label = "lang-tutor $(Get-Date -Format 'yyyyMMdd-HHmmss')"
-Invoke-Remote "mkdir /home/ubuntu/release-lock 2>/dev/null && echo '$label' > /home/ubuntu/release-lock/owner || { echo 'Идёт другой выпуск (/home/ubuntu/release-lock):' >&2; cat /home/ubuntu/release-lock/owner >&2; exit 1; }"
-try {
-    foreach ($name in 'release.sh', 'tutor.caddy') {
-        Send-Remote ([IO.File]::ReadAllText((Join-Path $PSScriptRoot $name)) -replace "`r`n", "`n") "sudo -n install -D -m 0755 -o root -g root /dev/stdin /srv/lang-tutor/$name"
-    }
-    Invoke-Remote "sudo -n bash $release && sudo -n bash $release caddy /srv/lang-tutor/tutor.caddy"
-}
-finally {
-    & ssh @ssh $server "[ `"`$(cat /home/ubuntu/release-lock/owner 2>/dev/null)`" = '$label' ] && rm -rf /home/ubuntu/release-lock"
-}
+$b64 = { param($name) [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(([IO.File]::ReadAllText((Join-Path $PSScriptRoot $name)) -replace "`r`n", "`n"))) }
+$go = @"
+L=/home/ubuntu/release-lock
+mkdir "`$L" 2>/dev/null || { echo "Идёт другой выпуск (`$L):" >&2; cat "`$L/owner" >&2; exit 1; }
+trap 'rm -rf "`$L"' EXIT; echo '$label' > "`$L/owner"
+put() { base64 -d | sudo -n install -D -m 0755 -o root -g root /dev/stdin "/srv/lang-tutor/`$1"; }
+release() { set -e; echo '$(& $b64 'release.sh')' | put release.sh; echo '$(& $b64 'tutor.caddy')' | put tutor.caddy; sudo -n bash $release; sudo -n bash $release caddy /srv/lang-tutor/tutor.caddy; }
+set -o pipefail; (release) </dev/null 2>&1 | tee -p /home/ubuntu/lang-tutor-release.log
+"@
+Send-Remote ($go -replace "`r`n", "`n") 'bash'

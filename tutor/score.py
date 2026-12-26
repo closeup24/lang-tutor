@@ -54,6 +54,11 @@ def _portion(lp, part, dev) -> list[np.ndarray]:
     return np.split(np.where(np.isfinite(ll), ll, -200.0), np.cumsum(many)[:-1])
 
 
+def whole(lp, seqs: list[list[int]], dev=None) -> np.ndarray:
+    """Насколько вся запись похожа на каждую цепочку звуков: логарифм вероятности."""
+    return _portion(lp, [(0, len(lp), seqs)], dev or ("cuda" if torch.cuda.is_available() else "cpu"))[0]
+
+
 def margins(lp, ids, sp, dev=None) -> np.ndarray:
     """Матрица [звук × замена]: выигрыш каждой замены над ожидаемым звуком. Последний столбец — «звук пропущен»."""
     alts = [[k] for k in range(1, lp.shape[1])] + [[]]

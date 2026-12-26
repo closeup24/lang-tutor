@@ -68,7 +68,7 @@ async function insidePage(sub) {
     h("h2", {}, "Проверить и настроить"),
     rowLink("coins", "Модели и цены", `${currentSet() ? SETS[currentSet()] : "Свой набор"} · ≈ ${usd(hourly())}/ч`, "#inside/models", "lilac"),
     rowLink("layers", "Указания моделям", "Что велено собеседнику и остальным — дословно", "#inside/agents", "sky"),
-    rowLink("voice", "Проверь сам", "Каждый шаг отдельно, на твоём голосе", "#inside/stt", "mint"),
+    rowLink("voice", "Проверь сам", "Каждый шаг отдельно, на твоём голосе", "#inside/" + firstTry(), "mint"),
     h("h2", {}, "Чему здесь не верить"),
     h("ul", { style: "padding-left:20px;display:grid;gap:8px" }, [...(WEAK[target()] || NEW), ...COMMON].map(x => h("li", {}, x))));
 
@@ -129,7 +129,8 @@ const LIVE = {
 };
 const WEAK = {
   ru: ["В разговоре фраза неизвестна заранее. «Дом» → «том» остаётся осмысленным, и ошибку не отличить от другого слова. Точнее всего — «Проверь сам» → «Звуки» и карточки.", "Ударение в служебных словах (уже, меня, если) не судим: в живой речи они почти безударны.", "Картавое «р» отдельно не проверено."],
-  cs: ["Долгота гласных — самое слабое место: краткую вместо долгой репетитор замечает в двух случаях из трёх.", "Ударение не оцениваем: у самих чехов первый слог звучит сильнейшим лишь в 31% слов.", "Грамматику репетитор не разбирает: может лишь повторить твою мысль уже верно."]
+  cs: ["Долгота гласных — самое слабое место: краткую вместо долгой репетитор замечает в двух случаях из трёх.", "Ударение не оцениваем: у самих чехов первый слог звучит сильнейшим лишь в 31% слов.", "Грамматику репетитор не разбирает: может лишь повторить твою мысль уже верно."],
+  uk: ["«і» вместо «и» — самое слабое место: «кіт» вместо «кит» тренировка пропускает чаще, чем в половине случаев.", "Безударные «е» и «и» в живой речи сближаются: за это не поправляем."]
 };
 
 /* ---------- указания: что велено каждой модели ---------- */
@@ -162,17 +163,21 @@ async function agentsPage(box) {
 
 /* ---------- проверь сам ---------- */
 const TESTS = { stt: "Слова", guess: "Догадка", sounds: "Звуки", talk: "Ответ", voice: "Голос" };
+const canTry = k => k === "sounds" || C.stages[k].some(m => !m.need), firstTry = () => canTry("stt") ? "stt" : "sounds";     // без ключей работает только «Звуки»
 const than = (ms, sec) => !sec ? "" : ms / 1000 < sec * .75 ? " — быстрее обычного" : ms / 1000 > sec * 1.4 ? " — медленнее обычного" : " — как обычно";
 const verdict = (ms, cost, sec) => h("p", "verdict", h("b", {}, num(ms / 1000, 1) + " с"), than(ms, sec), " · ", h("b", {}, cost < .00005 ? "меньше $0,0001" : "$" + num(cost, 4)));
 
 async function tryPage(box, to) {
-  const k = TESTS[to] ? to : "stt", page = h("div", "try");
+  const k = TESTS[to] ? to : firstTry(), page = h("div", "try");
   try { R = await api("api/rating"); } catch {}
   const body = h("div", "page-wrap page-content",
     seg("Этап", Object.entries(TESTS), k, v => { history.replaceState(null, "", "#inside/" + v); tryPage(box, v).then(() => refocus(box, "Этап")); }, "five"),
     page);
   fill(box, pageHead("Проверь сам", "mint", "gears", "", "", "#inside"), body);
   TRY[k](page);
+  if (!canTry(k)) {     // пробовать нечем: вместо полей и кнопок — чего не хватает
+    const [about, ...rest] = page.children; rest.forEach(e => e.tagName !== "SECTION" && e.remove()); about.after(keyAsk("Для этой проверки нужен ключ OpenRouter"));
+  }
 }
 
 const post = (stage, q, body) => api(at("api/try/" + stage, { lang: target(), level: S.level, ...q }), body ?? {});
@@ -200,7 +205,7 @@ const TRY = {
       out.prepend(playBtn("api/wav/" + id, "Моя запись", "outline"), h("p", {}, ok.length < 2 ? "" : new Set(common.map(c => c.join(" "))).size === 1 ? "Все услышали одно и то же." : "Подчёркнуто то, что расслышали по-разному.")); st.textContent = "";
     };
     const mic = micButton("Сказать фразу", go, st); mic.className = "primary mic";
-    p.append(h("p", {}, "Скажи фразу, можно с нарочной ошибкой. Хорошая модель запишет то, что ты сказал, а не то, что хотел."), h("div", "row", mic), st, out, big(modelList("stt")));
+    p.append(h("p", {}, "Скажи фразу, можно с нарочной ошибкой. Хорошая модель запишет то, что ты сказал, а не то, что хотел."), h("div", "row", mic), st, out, big(modelList("stt", undefined, canTry("stt"))));
   },
   guess(p) {
     const F = { ru: ["Сопака громко лает", "Мишка бежит в норку от кота", "Он бил по мячу", "Дай мне сапку, на улице холодно"], cs: ["Praga je krásná", "Mám rád cerveny jablko", "Piju kávu s mléko", "Jdu do skoly"], uk: ["Відчини твері", "Іде сильний тощ", "Болить жевіт"], en: ["I sink it is cold", "A glass of vine, please", "He is in the bat"], es: ["Tengo un pero negro", "Como pan con keso", "Hace mucho calo"] }[target()];
@@ -217,7 +222,7 @@ const TRY = {
       } catch (e) { fail(out, e); }
     } }, "Проверить");
     const g = Q[target()]?.intent;
-    p.append(h("p", {}, "Напиши фразу с перепутанным звуком. Модель предложит нужное слово, а правила решат, верить ли ей."), i, h("div", "row small", F.map(t => h("button", { class: "chip-btn", onclick: () => { i.value = t; b.click(); } }, t))), h("div", "row", b), out, big(g ? h("p", {}, `Возвращает ${g.back}% искажённых слов. Верных фраз испортила ${g.spoiled} из ${g.clean}.`) : h("p", "dim", "Для этого языка ещё не мерили."), modelList("guess")));
+    p.append(h("p", {}, "Напиши фразу с перепутанным звуком. Модель предложит нужное слово, а правила решат, верить ли ей."), i, h("div", "row small", F.map(t => h("button", { class: "chip-btn", onclick: () => { i.value = t; b.click(); } }, t))), h("div", "row", b), out, big(g ? h("p", {}, `Возвращает ${g.back}% искажённых слов. Верных фраз испортила ${g.spoiled} из ${g.clean}.`) : h("p", "dim", "Для этого языка ещё не мерили."), modelList("guess", undefined, canTry("guess"))));
   },
   sounds(p) {
     const l = C.langs[target()]; let k = 0; const i = field("Фраза для чтения", l.phrases[0]), st = h("p", { class: "status", role: "status" }), out = h("div");
@@ -239,7 +244,7 @@ const TRY = {
       if (r[0] && r[1]) vote("talk", ask, ...two, () => two.forEach((m, n) => { cols[n].firstChild.textContent = m.name; cols[n].append(verdict(r[n].first, r[n].usd, m.sec)); }));
     } }, "Спросить двоих");
     const d = Q.dialog;
-    p.append(h("p", {}, "Одна реплика — два ответа. Чьи они, узнаешь после выбора."), i, h("div", "row", b), out, ask, big(d?.after[target()] ? h("p", {}, `Восемь разных учеников поговорили с репетитором. Судьи вслепую поставили ${num(d.after[target()])} из 10, прежнему — ${num(d.before[target()])}.`) : "", modelList("talk")));
+    p.append(h("p", {}, "Одна реплика — два ответа. Чьи они, узнаешь после выбора."), i, h("div", "row", b), out, ask, big(d?.after[target()] ? h("p", {}, `Восемь разных учеников поговорили с репетитором. Судьи вслепую поставили ${num(d.after[target()])} из 10, прежнему — ${num(d.before[target()])}.`) : "", modelList("talk", undefined, canTry("talk"))));
   },
   voice(p) {
     const i = field("Фраза", TRYOUT[target()]), out = h("div"), ask = h("div", {}, rating("voice"));
@@ -250,7 +255,7 @@ const TRY = {
       const r = await Promise.all(two.map(async (v, n) => { try { const x = await post("voice", { text: i.value, voice: v.k }); cols[n].replaceChildren(cols[n].firstChild, playBtn(() => bytes(x.wav), "Слушать", "outline")); return x; } catch (e) { cols[n].append(h("p", "status", e.message)); } }));
       if (r[0] && r[1]) vote("voice", ask, ...two, () => two.forEach((v, n) => { const m = C.stages.voice.find(m => m.id === v.model); cols[n].firstChild.textContent = `${v.name}, ${m.name}`; cols[n].append(verdict(r[n].first, r[n].usd, m.sec)); }));
     } }, "Озвучить двумя голосами");
-    p.append(h("p", {}, "Одна фраза, два голоса, имена спрятаны. Послушай оба и выбери, с кем приятнее говорить."), i, h("div", "row", b), out, ask, h("section", {}, h("h2", {}, "Все голоса"), voiceList()));
+    p.append(h("p", {}, "Одна фраза, два голоса, имена спрятаны. Послушай оба и выбери, с кем приятнее говорить."), i, h("div", "row", b), out, ask, h("section", {}, h("h2", {}, "Все голоса"), voiceList(undefined, canTry("voice"))));
   }
 };
 
@@ -276,7 +281,7 @@ function quality(p) {
     q.people && h("p", {}, LIVE[target()](q.people)),
     q.clean && h("p", {}, `Носители читали отдельные слова, каждый на своём микрофоне: чистыми признаны ${q.clean["люди"]}% звуков. Остальное — цена строгости.`),
     q.drill && h("h3", {}, "В тренировке"),
-    q.drill && h("p", {}, `Из 100 верных попыток засчитаны ${q.drill.people} у живых людей и ${q.drill.right} у нейроголосов. Из 100 подменённых звуков не засчитаны ${q.drill.wrong}.`),
+    q.drill && h("p", {}, `Из 100 верных попыток засчитаны ${q.drill.people} у живых людей и ${q.drill.right} у нейроголосов. Из 100 подменённых звуков не засчитаны ${q.drill.wrong}.${q.other ? ` Другое слово вместо нужного узнаёт в ${Math.floor(q.other.caught)} случаях из 100.` : ""}`),
     h("h3", {}, "По видам ошибок"),
     table(["Вид", "Фраза известна", ...(tk ? ["В разговоре"] : [])], K.map(([k, v]) => [k, h("span", "cellbar", h("span", "errbar up", h("i", { style: `width:${v.word}%` })), v.word + "%"), ...(tk ? [tk.kinds[k] == null ? "—" : tk.kinds[k] + "%"] : [])])),
     ex.picks && h("details", {}, h("summary", {}, "Что меняет придирчивость"), picksTable(ex.picks)),

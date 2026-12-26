@@ -24,7 +24,7 @@ PORT = int(os.environ.get("LT_PORT", 8791))
 A: dict[str, assess.Assessor] = {}
 GPU = asyncio.Lock()
 LAST: dict[str, dict] = {}
-EARLY: dict[int, dict] = {}                           # человек → фраза, отданная на паузе: её уже слушают
+EARLY: dict[tuple, dict] = {}                         # человек и вкладка → фраза, отданная на паузе: её уже слушают
 TALK: dict[str, coach.Lesson] = {}
 HTTP: httpx.AsyncClient
 
@@ -48,16 +48,27 @@ def mine(req, k: str) -> dict:
     return x
 
 
+async def alone(f, *a):
+    """Один расчёт за раз. Ждать результат можно бросить, а начатый счёт не прервать: замок держит он сам, иначе два счёта сошлись бы в памяти."""
+    async def count():
+        async with GPU:
+            return await run(f, *a)
+    t = asyncio.create_task(count()); t.add_done_callback(quiet); return await asyncio.shield(t)
+
+
+def quiet(t):
+    """Ошибку брошенной задачи никто не спросит — не пишем о ней в журнал сервера."""
+    t.cancelled() or t.exception()
+
+
 async def layers(wav, stop=None):
-    async with GPU:
-        return await run(recognizers.pxeus().layers, wav, stop)
+    return await alone(recognizers.pxeus().layers, wav, stop)
 
 
-async def analyse(wav, text, code, f=None, folder=None, aim=None):
+async def analyse(wav, text, code, f=None, folder=None, aim=None, others=None):
     if f is None:
         f = await layers(wav)
-    async with GPU:
-        r = await run(lambda: A[code](wav, text, layers=f, aim=aim))
+    r = await alone(lambda: A[code](wav, text, layers=f, aim=aim, others=others))
     r |= dict(id=uuid.uuid4().hex[:10], text=text, lang=code, issues=coach.personal(coach.issues(r, code), store.habits(folder) if folder else {}))
     for i in r["issues"]:
         if k := drills.of(code, i):
@@ -91,18 +102,29 @@ async def body_wav(req) -> np.ndarray:
         x = np.frombuffer(o, np.int16).astype(np.float32) / 32768
     if len(x) > LONGEST * 16000:
         raise web.HTTPBadRequest(text="Слишком длинно: за один раз — до минуты")
-    return audio.trim(x)
+    return x
 
 
 def begin(wav, usd=0.0, stt=None):
     """Слух начинает сразу. stop — бросить на полпути: человек заговорил дальше или ушёл."""
     stop = threading.Event(); a = dict(wav=wav, stop=stop, cost=dict(usd=usd), f=asyncio.create_task(layers(wav, stop)), text=stt and asyncio.create_task(stt))
-    a["f"].add_done_callback(lambda t: t.cancelled() or t.exception()); return a
+    a["f"].add_done_callback(quiet); return a
+
+
+def seat(req) -> tuple:
+    """Чья это запись: у каждой вкладки своя, иначе две открытые страницы сбивали бы друг друга."""
+    return req["user"]["id"], req.query.get("tab", "")[:40]
+
+
+def claim(who) -> dict | None:
+    if a := EARLY.pop(who, None):
+        a["timer"].cancel()                            # не то запись с её памятью ждала бы своего срока
+    return a
 
 
 def drop(who) -> float:
     """Начатое на паузе не пригодилось. Отдаёт, сколько на него потрачено: это тоже цена следующей реплики."""
-    if not (a := EARLY.pop(who, None)):
+    if not (a := claim(who)):
         return 0.0
     a["stop"].set()
     if a["text"]:
@@ -112,29 +134,33 @@ def drop(who) -> float:
 
 async def h_early(req):
     """Треть секунды тишины — скорее всего, фраза закончена. Начинаем слушать и распознавать, пока страница ждёт, не продолжит ли человек: ответ приходит на полсекунды раньше."""
-    who = req["user"]["id"]; code = code_of(req); wav = await body_wav(req); usd = drop(who); api.meter.set(cost := dict(usd=usd))
+    who = seat(req); code = code_of(req); wav = await body_wav(req); usd = drop(who); api.meter.set(cost := dict(usd=usd))
     a = EARLY[who] = begin(wav, stt=speech.transcribe(HTTP, wav, code, req.query["stt"] or None) if "stt" in req.query else None) | dict(id=req.query.get("id"), cost=cost)
     if a["text"]:
-        a["text"].add_done_callback(lambda t: t.cancelled() or t.exception())
-    asyncio.get_running_loop().call_later(30, lambda: EARLY.get(who) is a and drop(who))      # за продолжением никто не пришёл
+        a["text"].add_done_callback(quiet)
+    a["timer"] = asyncio.get_running_loop().call_later(30, drop, who)      # за продолжением никто не пришёл
+    while len(EARLY) > 12:
+        drop(next(iter(EARLY)))
     return web.json_response({})
 
 
 async def phrase(req) -> dict:
     """Реплика: прислана сейчас — или отдана раньше, на паузе, и уже разбирается."""
-    who = req["user"]["id"]; k = req.query.get("early")
+    who = seat(req); k = req.query.get("early")
     if not k:
         usd = drop(who); return begin(await body_wav(req), usd)
     if (EARLY.get(who) or {}).get("id") != k:
         raise web.HTTPConflict(text="Запись потерялась по дороге")      # страница пришлёт её целиком
-    return EARLY.pop(who)
+    return claim(who)
 
 
 async def h_assess(req):
     """Разбор одной фразы. С card — это произнесённая карточка: запись остаётся в её истории."""
     code = code_of(req); wav = await body_wav(req); t = time.time(); text = req.query.get("text", "").strip(); fo = site_api.pair(req)
     f, got = await asyncio.gather(layers(wav), speech.transcribe(HTTP, wav, code)) if not text else (await layers(wav), text)
-    r = await analyse(wav, text or await lexicon.restore(HTTP, got, code), code, f, fo); r |= dict(transcript=got, ms=round((time.time() - t) * 1000))
+    r = await analyse(wav, text or await lexicon.restore(HTTP, got, code), code, f, fo, others=() if "card" in req.query else None); r |= dict(transcript=got, ms=round((time.time() - t) * 1000))
+    if "card" in req.query and (why := drills.off(r)):      # другое слово или тишина: судить нечего и в историю карточки не идёт
+        return web.json_response(dict(words=[], why=why))
     if "card" in req.query and r["words"]:
         r["turn"] = (await run(store.add, fo, time.strftime("card-%Y-%m-%d"), dict(mode="card", heard=text, text=text, issues=r["issues"], result=r, said="", ms={}), wav))[2]
         await run(store.learn, fo, drills.levels(code, r))
@@ -146,7 +172,7 @@ async def h_drill(req):
     code = code_of(req); fo = site_api.pair(req); s = drills.book(code).get(req.match_info["id"]); text = req.query.get("text", "").strip()[:200]; t0 = time.time()
     if not s or not text:
         raise web.HTTPNotFound(text="Такого упражнения нет")
-    a = await phrase(req); r = await analyse(a["wav"], text, code, await a["f"], fo, drills.aim(code, s, text)); d = drills.judge(code, s, text, r) if r["words"] else drills.NOTHING
+    a = await phrase(req); r = await analyse(a["wav"], text, code, await a["f"], fo, drills.aim(code, s, text), [x["text"] for x in s["steps"]]); d = drills.judge(code, s, text, r)
     if not d["unsure"]:
         d |= dict(turn=(await run(store.add, fo, time.strftime("drill-%Y-%m-%d"), dict(mode="sound", drill=s["id"], level=d["level"], heard=text, text=text, issues=r["issues"], result=r, said="", ms={}), LAST[r["id"]]["wav"]))[2])
         await run(store.learn, fo, drills.levels(code, r) | {s["id"]: [d["level"]]}, s["id"])
@@ -155,8 +181,8 @@ async def h_drill(req):
 
 async def h_sample(req):
     """Готовый образец для тренировки: голоса записаны заранее, ключи не нужны."""
-    f = drills.sample(code_of(req), req.query.get("text", ""), int(req.query.get("v", 0)), "slow" in req.query and req.query["slow"] != "0")
-    if not f.exists():
+    F = [drills.sample(code_of(req), req.query.get("text", ""), v, "slow" in req.query and req.query["slow"] != "0") for v in (int(req.query.get("v", 0)), *range(drills.VOICES))]
+    if not (f := next((f for f in F if f.exists()), None)):      # этим голосом чисто не вышло — прочтёт другой
         return web.Response(status=204)                # записаны только слова упражнений; остальные читает синтез
     x, sr = await run(sf.read, str(f), -1, 0, None, "float32")
     return web.Response(body=audio.wav_bytes(x, sr), content_type="audio/wav", headers={"Cache-Control": "private, max-age=604800"})
@@ -191,9 +217,7 @@ async def sample(text, model, voice, code, rate=0):
     for m, v in dict.fromkeys([(model, voice), (models.E4, "sarah")]):
         p = [(sr, c) async for sr, c in speech.speak(HTTP, text, m, v, rate)]
         b = audio.wav_bytes(np.frombuffer(b"".join(c for _, c in p), np.int16).astype(np.float32) / 32768, p[0][0]); first = first or b
-        f = await layers(w := audio.load(b))
-        async with GPU:
-            r = await run(lambda: A[code](w, text, False, f))
+        f = await layers(w := audio.load(b)); r = await alone(lambda: A[code](w, text, False, f))
         if not any(q["red"] and q["kind"] in ("stress", "length") for q in coach.issues(r, code)):
             return b
     return first
@@ -271,20 +295,22 @@ async def h_turn(req):
         if mj:
             mj.cancel()
         mind = asyncio.Queue(); mj = job(think(les.messages(text, lv, me[2:], now["scene"] if now["mode"] == "scene" else None, note), mind))
-    mind = mj = slot = None; new = {}; seen = {}; heard = text = fix = tail = ""; said = []; after = 0      # after — сколько знаков речи звучит до поправки
+    mind = mj = slot = None; new = {}; seen = {}; heard = text = fix = tail = ""; said = []; after = 0; kept = None      # after — сколько знаков речи звучит до поправки
 
     def aloud():
         return " ".join(s.strip() for s in said if s.strip())
 
     async def record():
-        """Журнал: всё об этой реплике вместе с записью голоса."""
-        if q.get("log", "1") != "1":
-            return {}
+        """Журнал: всё об этой реплике вместе с записью голоса. Один раз: связь могла оборваться уже после записи."""
+        nonlocal kept
+        if kept is not None or q.get("log", "1") != "1":
+            return kept or {}
+        kept = {}
         les.talk, n, k = await run(store.add, fo, les.talk, dict(lang=code, mode=now["mode"], pick=now["pick"], rate=now["rate"], level=lv, heard=heard, text=text, issues=seen.get("issues", []), result=seen, set=new, said=aloud(), fix=len(fix), after=after, notes=tail,
                                 models=dict(stt=models.pick("stt", q.get("stt")), guess=models.pick("guess", q.get("guess")), talk=model, voice=me[0]), ms=tm, usd=round(cost["usd"], 6)), wav, q.get("sid", "x"))
         if seen.get("words"):
             await run(store.learn, fo, drills.levels(code, seen))
-        return dict(talk=les.talk, n=n, turn=k)
+        kept = dict(talk=les.talk, n=n, turn=k); return kept
     try:
         pl = job(player()); stop = False; late = None
         if hello:
@@ -323,7 +349,7 @@ async def h_turn(req):
                     except Exception as e:                     # без разбора беседа всё равно идёт дальше
                         await send(t="error", text="Разбор не вышел. " + api.plain(e)); return "", False
                     mark("разбор"); seen.update(r); await send(t="assess", data=r)
-                    return les.judge(r, r["issues"], now["mode"], now["pick"])
+                    return les.judge(r, r["issues"], now["mode"], now["pick"]) if les.turn == turn else ("", True)
                 late = job(judge())
         les.remember(text, ""); slot = les.hist[-1]; head = None      # запоминаем по ходу: перебить могут в любой миг
 
@@ -333,7 +359,10 @@ async def h_turn(req):
         async def correct():
             """Поправка — на своё место в речи."""
             nonlocal fix, stop, late, after
-            v, late = late, None; fix, stop = await v; after = len(aloud()) + bool(aloud())
+            v, late = late, None; got = await v
+            if les.turn != turn:                       # пока слушали, человек заговорил снова: этот ответ уже прошлый
+                raise ConnectionResetError
+            fix, stop = got; after = len(aloud()) + bool(aloud())
             for s in CUT.split(fix):
                 speak(s)
         for s in CUT.split(fix):                       # просьба выполнена — подтверждаем
@@ -350,7 +379,9 @@ async def h_turn(req):
             x = await (head or mind.get()); head = None
             if les.turn != turn:
                 raise ConnectionResetError
-            if isinstance(x, Exception):
+            if isinstance(x, Exception):               # собеседник не ответил, но поправка пусть прозвучит
+                if late and now["mode"] == "fix":
+                    await correct()
                 raise x
             if isinstance(x, tuple):
                 tail = x[0]; break
@@ -370,12 +401,13 @@ async def h_turn(req):
             await record()
         return res
     except Exception as e:
-        try:                                           # собеседник не ответил, но поправка уже готова — пусть прозвучит
-            if fix:
-                await send(t="say", text=fix, fix=len(fix)); lines.put_nowait(None); await pl
-            await send(t="error", text=api.plain(e)); await send(t="done", ms=tm, usd=round(cost["usd"], 6))
+        try:
+            if said:
+                await send(t="say", text=aloud(), fix=len(fix), after=after); lines.put_nowait(None); await pl
+            await send(t="error", text=api.plain(e)); await send(t="done", ms=tm, usd=round(cost["usd"], 6), **(await record() if slot else {}))
         except ConnectionResetError:
-            pass
+            if slot:
+                await record()
     finally:
         for x in jobs:
             x.cancel()

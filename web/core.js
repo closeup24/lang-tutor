@@ -29,6 +29,7 @@ let C, Q = {}, ME, ctx;
 const at=(url,q={})=>{
   const u=new URL(url,document.baseURI);
   if(S.pair && !u.searchParams.has("pair")) u.searchParams.set("pair",S.pair);
+  if(ME?.user && !u.searchParams.has("me")) u.searchParams.set("me",ME.user.id);     // в соседней вкладке вошёл другой человек — сервер откажет, а не запишет чужое
   for(const [k,v] of Object.entries(q)) if(v!=null) u.searchParams.set(k,v);
   return u.href;
 };
@@ -169,16 +170,21 @@ const sayUrl = (text, o = {}) => at("api/say", { lang: target(), voice: voice(),
 const sampleUrl=(text,{v=0, slow=false}={})=>at("api/sample",{text,v,slow:slow?1:undefined});
 // образец, записанный заранее; нет его — null: тогда читает синтез
 const sampleOf=async(text,o)=>{ const r=await fetch(sampleUrl(text,o)).catch(()=>null); return r?.status===200 ? r.arrayBuffer() : null; };
-const VENDOR = new URL("vendor/", document.baseURI).href;
-const vadOptions = extra => ({ model: "v6", baseAssetPath: VENDOR, onnxWASMBasePath: VENDOR, preSpeechPadMs: 300, minSpeechMs: 250,
-  positiveSpeechThreshold: .5, negativeSpeechThreshold: .35, submitUserSpeechOnPause: true, getStream: micStream, ...extra });
+const VENDOR = new URL("vendor/", document.baseURI).href, TAB = crypto.randomUUID();
+function vadOptions(o) {     // пауза, по которой узнаём конец фразы, серверу не нужна: от неё оставляем треть секунды
+  let rest=0;
+  return { model: "v6", baseAssetPath: VENDOR, onnxWASMBasePath: VENDOR, preSpeechPadMs: 300, minSpeechMs: 250, positiveSpeechThreshold: .5, negativeSpeechThreshold: .35,
+    submitUserSpeechOnPause: true, getStream: micStream, ...o,
+    onFrameProcessed:(p,f)=>{rest=p.isSpeech<.35 ? rest+1 : 0; o.onFrameProcessed?.(p,f)},
+    onSpeechEnd:a=>o.onSpeechEnd(rest>10 ? a.subarray(0,a.length-(rest-10)*512) : a) };
+}
 // Треть секунды тишины — скорее всего, фраза закончена: отдаём её серверу сразу, а сами ждём, не продолжишь ли. Ответ приходит на полсекунды раньше.
 // Продолжишь — сервер начатое бросит. q() — что ещё ему сказать; null — сейчас не надо. Числа — кадры по 32 мс, как в vadOptions
 function eager(o, q) {
   let buf=[], loud=0, quiet=0, sent=null;
   const take=()=>{ const x=sent; buf=[]; loud=quiet=0; sent=null; return x; };
   const send=extra=>{ const id=crypto.randomUUID(), all=new Float32Array(buf.length*buf[0].length); buf.forEach((f,i)=>all.set(f,i*f.length));
-    return {id,ok:fetch(at("api/early",{id,...extra}),{method:"POST",body:wav(all)}).then(async r=>(await r.text(),r.ok)).catch(()=>false)}; };
+    return {id,ok:fetch(at("api/early",{id,tab:TAB,...extra}),{method:"POST",body:wav(all)}).then(async r=>(await r.text(),r.ok)).catch(()=>false)}; };
   return vadOptions({...o,
     onFrameProcessed:(p,f)=>{
       o.onFrameProcessed?.(p,f); if(!f) return;
@@ -192,7 +198,8 @@ function eager(o, q) {
 }
 // реплика: отданную раньше называем по номеру, иначе — и если сервер её потерял — шлём запись
 async function give(url, audio, x, init={}) {
-  const early=x && await Promise.race([x.ok,new Promise(r=>setTimeout(r,4000))]), post=(q,body)=>fetch(at(url,q),{...init,method:"POST",body});
+  const to=at(url,{tab:TAB}), post=(q,body)=>fetch(at(to,q),{...init,method:"POST",body});     // папку и человека запоминаем сразу: пока ждём, их могли сменить
+  const early=x && await Promise.race([x.ok,new Promise(r=>setTimeout(r,4000))]);
   const r=early && await post({early:x.id}); return r && r.status!==409 ? r : post({},audio);
 }
 // встроенный браузер может не ответить на запрос микрофона вовсе — тогда не молчим
@@ -207,8 +214,14 @@ const micStream = async () => {
   });
   try{return await Promise.race([stream,limit])}finally{clearTimeout(timer)}
 };
-const micError = e => /denied|NotAllowed|Permission/i.test(e.name + e.message) ?
-  "Нет доступа к микрофону: разреши его для этой страницы. Он работает только на 127.0.0.1 или по HTTPS." : "Микрофон не включился: " + e.message;
+const LOST = "Нет связи с сервером";     // этими словами api() называет обрыв
+const micDenied = e => /denied|NotAllowed/i.test(e.name + e.message);
+const micError = e => /нет ответа|нет HTTPS/.test(e.message) ? "Браузер не дал микрофон. Если он спрашивает разрешение — нажми «Разрешить». Если нет — открой сайт в Chrome."
+  : !micDenied(e) ? "Микрофон не включился: " + e.message
+  : matchMedia("(display-mode: standalone)").matches ? "Открой Chrome → ⋮ → Настройки → Настройки сайтов → Микрофон, найди там репетитора, разреши и вернись сюда."
+  : matchMedia("(pointer: coarse)").matches ? "Нажми значок слева от адреса → Разрешения → Микрофон → Разрешить и вернись сюда."
+  : "Нажми значок слева от адреса сайта и включи микрофон.";
+const micSheet = (e, again) => sheet(micDenied(e) ? "Микрофон запрещён" : "Микрофон не включился", h("p", {}, micError(e)), h("button", { class: "primary full", onclick: () => closeAll(again) }, "Попробовать снова"));
 let rec;     // одна фраза с микрофона: Promise с записью; повторный вызов останавливает
 async function listen(say, onlevel) {
   if (rec) { rec(); return null; }
@@ -341,7 +354,7 @@ async function start() {
     $("#dock").hidden = $("#top").hidden = true; addEventListener("online", () => location.reload()); document.body.dataset.ready = 1;
     $("#hero").classList.add("offline","sun");
     fill($("#hero"),radio("home"),h("h1",{},"Нет связи"),
-      h("p",{},"Для разговора нужен интернет. Когда появится связь, страница откроется сама."),
+      h("p",{},"Репетитору нужен интернет. Когда появится связь, страница откроется сама."),
       e.message!=="Нет связи с сервером" && h("p","dim",e.message),
       h("button",{class:"primary",onclick:()=>location.reload()},"Попробовать снова"));
     return;

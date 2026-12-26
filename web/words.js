@@ -48,9 +48,7 @@ async function wordsPage(id) {
       ? h("button", { class: "primary full split", onclick: () => review(ready) }, "Повторить " + plural(ready.length, "слово", "слова", "слов"), ico("right", 22))
       : W.length
         ? h("p", "all-done", ico("check", 21), "Повторение на сегодня закончено")
-        : hasKey
-          ? h("button", { class: "primary full split", onclick: () => addSheet() }, "Добавить первое слово", ico("plus", 22))
-          : h("a", { class: "primary full split", href: "#sounds" }, "Потренировать звуки", ico("right", 22));
+        : h("button", { class: "primary full split", onclick: () => addSheet() }, "Добавить слово", ico("plus", 22));
 
   const body = W.length
     ? h("div", "page-wrap page-content",
@@ -59,12 +57,8 @@ async function wordsPage(id) {
           seg("Порядок", [["new", "новые"], ["bad", "трудные"], ["abc", "А–Я"]], _wBy, v => { _wBy = v; show(); }, "chips")),
         list, empty)
     : h("div", "page-wrap page-content", h("div", "empty-box",
-        h("p", {}, hasKey
-          ? "Здесь хранятся слова и фразы, на которых ты спотыкаешься. Перевод, пример и картинка подберутся сами."
-          : "Слова появятся здесь после тренировки или разговора. Звуки уже работают — ключ для них не нужен."),
-        !hasKey && h("div", "key-inline",
-          h("small", {}, "Для разговора и автозаполнения карточек нужен ключ OpenRouter."),
-          h("a", { class: "chip-btn", href: "#me" }, "Добавить ключ"))));
+        h("p", {}, "Сюда попадают слова и фразы, которые ты добавил: здесь или из разговора." + (hasKey ? " Перевод, пример и картинка подберутся сами." : "")),
+        !hasKey && keyAsk("С ключом OpenRouter перевод и пример подберутся сами.")));
 
   fill(box, pageHead("Слова", "lilac", "cards", banner, tools), body);
   if (W.length) show();
@@ -73,21 +67,23 @@ async function wordsPage(id) {
 
 function addSheet(text = "", context = "", lang) {
   text = text.replace(/\u0301/g, ""); context = context.replace(/\u0301/g, "");
-  const old = lang && lang !== target();
+  const old = lang && lang !== target(), hasKey = !!ME.keys?.OPENROUTER_API_KEY;
+  const tr = !hasKey && native() !== target() && h("input", { lang: native(), "aria-label": "Перевод", maxlength: 200 });     // без ключа перевод вписывают сами
   const i = h("input", { value: text, lang: target(), placeholder: "Например, černou kávu", "aria-label": "Слово или фраза", maxlength: 200, oninput: () => { b.disabled = !i.value.trim(); } });
-  const out = h("div"), b = h("button", { class: "primary full", disabled: !text, onclick: () => busy(b, async () => { const w = await api("api/words", { text: i.value.trim(), context }); fill(out, brief(w)); b.hidden = true; if (!$("#words").hidden) wordsPage(); }) }, "Сохранить в слова");
+  const out = h("div"), b = h("button", { class: "primary full", disabled: !text, onclick: () => busy(b, async () => { let w = await api("api/words", { text: i.value.trim(), context }); if (tr && tr.value.trim()) w = await api("api/words/" + w.id, { translation: tr.value.trim() }); fill(out, brief(w)); b.hidden = true; if (!$("#words").hidden) wordsPage(); }) }, "Сохранить в слова");
   const s = sheet(text ? "Это слово" : "Новое слово",
     h("label", "field-label", "Слово или фраза", i),
+    tr && h("label", "field-label", "Перевод", tr),
     h("div", "row", text && playBtn(() => sayUrl(i.value), "Послушать", "outline"), context && context.trim().split(/\s+/).length < 16 && context.trim() !== text && h("button", { class: "chip-btn", onclick: () => { i.value = context.trim(); b.disabled = false; } }, "Взять всю фразу")),
     old && h("p", "dim", `Попадёт в открытую папку: ${tint(target())}.`),
-    b, h("small", {}, "Перевод, транскрипция и пример подберутся сами."), out);
+    b, h("small", {}, hasKey ? "Перевод, транскрипция и пример подберутся сами." : "С ключом OpenRouter перевод и пример подберутся сами."), out);
   if (!text) setTimeout(() => i.focus(), 40);
   else api("api/said?" + new URLSearchParams({ text })).then(z => { if (z.length) out.append(h("p", "dim", `Ты говорил это вслух ${plural(z.length, "раз", "раза", "раз")}, последняя точность — `, ball(z.at(-1).score))); }).catch(() => {});
   return s;
 }
 const brief = w => h("div", "brief",
   h("p", {}, h("strong", { lang: target() }, w.text), " ", w.about.ipa && h("span", "ipa", `[${w.about.ipa}]`)),
-  h("p", {}, w.about.translation || w.trouble || ""),
+  h("p", {}, w.about.translation || ME.keys?.OPENROUTER_API_KEY && w.trouble || ""),
   w.about.example && h("p", { lang: target(), class: "dim" }, w.about.example),
   h("div", "row small", h("button", { class: "primary", onclick: () => { history.back(); setTimeout(() => cardSheet(w.id), 90); } }, "Открыть карточку")));
 
@@ -119,14 +115,14 @@ async function cardSheet(id, seed) {
       h("div", "row",
         micButton("Сказать вслух", async blob => {
           const r = await api("api/assess?" + new URLSearchParams({ text: w.text, card: 1 }), blob);
-          if (!r.words.length) { st.textContent = "В записи не слышно речи."; return; }
+          if (!r.words.length) { st.textContent = r.why === "other" ? `Похоже, прозвучало другое. Скажи только «${w.text}».` : QUIET; return; }
           await load(); fill(b.querySelector(".said"), ...verdictOf(r));
         }, st)),
       st, saidBox,
       history_(w.history || []),
       h("div", "row small edit",
         h("button", { class: "chip-btn", onclick: () => editSheet(w, save) }, "Изменить"),
-        h("button", { class: "chip-btn", onclick: e => busy(e.currentTarget, () => save({ fill: 1 })) }, "Подобрать заново"),
+        ME.keys?.OPENROUTER_API_KEY && h("button", { class: "chip-btn", onclick: e => busy(e.currentTarget, () => save({ fill: 1 })) }, "Подобрать заново"),
         h("button", { class: "chip-btn", onclick: () => sure("Удалить карточку?", `«${w.text}» исчезнет из словаря. Записи голоса останутся в журнале.`, "Удалить", () => api("api/words/" + id, undefined, "DELETE")) }, "Удалить")));
     const mic = b.querySelector(".mic"); if (mic) mic.className = "primary full mic";
   };
@@ -207,6 +203,7 @@ async function pictureSheet(w, done) {
 }
 
 /* ---------- повторение: вспомни и скажи вслух ---------- */
+const QUIET = "Плохо слышно. Скажи громче, телефон ближе.";
 function review(z) {
   const queue = [...z], all = [...z], b = sheet("Повторение"), done = { n: 0, ok: 0 }; b.classList.add("review-body");
   const next = () => {
@@ -230,7 +227,7 @@ function review(z) {
           h("button", { class: "k" + k, onclick: async () => { try { await api("api/words/" + w.id, { know: k }); done.n++; done.ok += k > 0; if (!k && all.includes(w)) queue.push({ ...w, step: 0 }); next(); } catch (e) { oops(e); } } }, t, h("small", {}, after[step(k)])))));
       if (!r) play(sayUrl(w.text)).catch(() => {});
     };
-    const mic = micButton("Сказать", async blob => { const r = await api("api/assess?" + new URLSearchParams({ text: w.text, card: 1 }), blob); if (!r.words.length) { st.textContent = "В записи не слышно речи."; return; } reveal(r); }, st);
+    const mic = micButton("Сказать", async blob => { const r = await api("api/assess?" + new URLSearchParams({ text: w.text, card: 1 }), blob); if (!r.words.length) { const other = r.why === "other"; if (other) reveal(); st.textContent = other ? "Прозвучало другое слово." : QUIET; return; } reveal(r); }, st);
     mic.className = "primary mic";
     const ask = h("div", "listens", mic, h("button", { class: "outline", onclick: () => reveal() }, "Показать"));
     b.closest("dialog").querySelector("h2").textContent = `Осталось: ${queue.length + 1}`;

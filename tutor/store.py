@@ -309,7 +309,7 @@ def words(f: dict) -> list[dict]:
     for w in q("select * from word where folder=? order by at desc", f["id"]):
         a = json.loads(w["about"]); ks = {w["key"], *map(norm, a.get("forms", ()))}
         h = [s for _, s, _ in said(f, w["text"])] if " " in w["key"] else [s for _, s in sorted(x for k in ks for x in hist.get(k, ()))]
-        out.append(w | dict(about=a, ready=w["due"] <= now, said=len(h), last=h[-1] if h else None, first=h[0] if h else None))
+        out.append(w | dict(about=a, ready=w["due"] <= now and bool(a.get("translation") or f["native"] == f["target"]), said=len(h), last=h[-1] if h else None, first=h[0] if h else None))
     return out
 
 

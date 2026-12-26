@@ -11,6 +11,23 @@ from . import MODELS, lang, recognizers as R, score as S
 from .aligner import Aligner
 
 limits_file = lambda code: MODELS / f"{code}_limits.json"
+
+
+def greedy(lp) -> list[int]:
+    """Что слышно без подсказки: самый вероятный звук каждого кадра, повторы склеены."""
+    b = lp.argmax(-1); return [int(i) for i, q in zip(b, np.r_[-1, b[:-1]]) if i and i != q]
+
+
+def unlike(a, b) -> float:
+    """Насколько разные две цепочки звуков: 0 — одно и то же, 1 — ничего общего."""
+    d = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        p, d[0] = d[0], i
+        for j, y in enumerate(b, 1):
+            p, d[j] = d[j], min(d[j] + 1, d[j - 1] + 1, p + (x != y))
+    return d[-1] / max(len(a), len(b), 1)
+
+
 OFF = -99.0
 CLEAN = 75                                             # уровень, с которого звук считаем чистым: так его говорят 97 носителей из 100
 SHARE, GRADE = (.5, .75, .9, .97, .99), (97, 92, 84, CLEAN, 55, 30, 5)
@@ -135,8 +152,18 @@ class Assessor:
                 out[n] = {q: float(x - ll[0]) for q, x in zip(ks[1:], ll[1:])}
         return out
 
-    def __call__(self, wav, text, melody=True, layers=None, aim=None) -> dict:
-        """aim — прицел тренировки (drills.aim): эти места ещё и сравниваем только с обычными подменами звука. Мест мало, замен мало, поэтому и шума меньше: ту же ошибку слышно лучше."""
+    def fit(self, lp, ids, others) -> dict:
+        """То ли слово сказано. gap — насколько запись похожа на что угодно больше, чем на ожидаемое (на звук); rival — на самое похожее из других слов others."""
+        seqs = [[self.at[p] + 1 for _, ps in self.L.phonemize(t) for p in ps] for t in others]; mine = self.bare(ids)
+        me, best, *rest = S.whole(lp, [ids, greedy(lp), *(z for z in seqs if z and unlike(mine, self.bare(z)) >= .5)]); return dict(gap=round(float(best - me) / len(ids), 1), rival=round(float(max(rest) - me), 1) if rest else -99.0)
+
+    def bare(self, ids) -> list[str]:
+        """Звуки без ударения и долготы: слова, которые отличаются только ими, — одно и то же слово."""
+        return [self.L.FOLD.get(p, p).lstrip("ˈ").rstrip("ː") for p in (self.names[i - 1] for i in ids)]
+
+    def __call__(self, wav, text, melody=True, layers=None, aim=None, others=None) -> dict:
+        """aim — прицел тренировки (drills.aim): эти места ещё и сравниваем только с обычными подменами звука. Мест мало, замен мало, поэтому и шума меньше: ту же ошибку слышно лучше.
+        others — какие ещё слова тут могли прозвучать: тогда в ответе есть, похоже ли сказанное на то, что просили (fit)."""
         L = self.L
         var = L.variants(text) if L.STRESS else None
         pw = L.phonemize(text); yo = L.yo(text) if hasattr(L, "yo") else [False] * len(pw)
@@ -188,11 +215,10 @@ class Assessor:
                 ph.bad = severity(ph.score, ph.verdict); W.phones.append(ph); k += 1
             out.append(W)
         return dict(words=[dict(text=w.text, verdict=w.verdict, score=w.score, stress=w.stress, beat=w.beat, phones=[vars(p) for p in w.phones]) for w in out],
-                    score=round(sum(w.score * len(w.phones) for w in out) / sum(len(w.phones) for w in out)), **(prosody(wav, out, L.VOWELS) if melody else {}), **(dict(aim=near) if aim else {}), heard=self.blind(e["lp"]))
+                    score=round(sum(w.score * len(w.phones) for w in out) / sum(len(w.phones) for w in out)), **(prosody(wav, out, L.VOWELS) if melody else {}), **(dict(aim=near) if aim else {}), **({} if others is None else self.fit(e["lp"], e["ids"], others)), heard=self.blind(e["lp"]))
 
     def blind(self, lp) -> str:
-        ids = lp.argmax(-1)
-        return " ".join(self.names[i - 1] for i, q in zip(ids, np.r_[-1, ids[:-1]]) if i and i != q)
+        return " ".join(self.names[i - 1] for i in greedy(lp))
 
 
 def prosody(wav, words, vowels) -> dict:

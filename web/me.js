@@ -1,7 +1,7 @@
 "use strict";
 /* Ключи с честным статусом, люди, оценки моделей и экран входа по приглашению. */
 const KEYS = [
-  ["OPENROUTER_API_KEY", "OpenRouter", "Собеседник, распознавание, почти все голоса. Обязательный.", "https://openrouter.ai/keys", "openrouter.ai → Keys; там же поставь предел расходов"],
+  ["OPENROUTER_API_KEY", "OpenRouter", "Собеседник, распознавание, почти все голоса. Обязательный.", "https://openrouter.ai/keys"],
   ["ELEVENLABS_API_KEY", "ElevenLabs", "Тот же голос напрямую: быстрее и дешевле при подписке.", "https://elevenlabs.io/app/developers/api-keys", "elevenlabs.io → Developers → API Keys, право Text to Speech"],
   ["AZURE_SPEECH_KEY", "Azure Speech", "Голоса и распознавание Microsoft напрямую: есть бесплатная доля.", "https://portal.azure.com", "портал Azure → ресурс Speech → Keys and Endpoint"],
   ["AZURE_SPEECH_REGION", "Регион Azure", "Например, northeurope.", null, "там же, строка Location/Region"],
@@ -10,22 +10,28 @@ const KEYS = [
   ["ARTIFICIAL_ANALYSIS_API_KEY", "Artificial Analysis", "Обновлять чужие оценки моделей. Бесплатно.", "https://artificialanalysis.ai/", "artificialanalysis.ai → Account → API"]
 ];
 
+const addKey = () => { const [k, n, , url] = KEYS[0]; keySheet(k, n, url); };     // главный ключ — сразу окно, без захода в «Ключи»
+const keyAsk = text => h("div", "key-inline", h("small", {}, text), h("button", { class: "chip-btn", onclick: addKey }, "Добавить ключ"));
+
 async function mePage() {
   const box = $("#me-page"); box.className = "other";
   const u = ME.user, sect = (t, ...x) => h("section", {}, h("h2", {}, t), ...x);
   const keyState = st => st === "свой" ? ["подключён", true] : st === "с компьютера" ? ["из .env", true] : ["не задан", false];
+  const row = ([k, n, d, url, where]) => {
+    const st = ME.keys[k], [label, ok] = keyState(st), main = !ok && k === "OPENROUTER_API_KEY";
+    return h("li", {},
+      h("div", {}, h("b", {}, n), h("span", { class: "key-state" + (ok ? " good" : "") }, label), h("small", {}, d)),
+      h("button", { class: main ? "primary" : "chip-btn", onclick: () => keySheet(k, n, url, where) }, ok ? "Сменить" : "Добавить"));
+  };
+  const [first, ...rest] = KEYS.filter(([k]) => u.admin || !k.startsWith("ARTIFICIAL"));
 
   const body = h("div", "page-wrap page-content",
     sect("Ключи",
       h("p", "dim", ME.site
         ? "У каждого здесь свои ключи: разговор оплачиваешь ты сам. Храним их зашифрованными и никому не показываем."
         : "На этом компьютере ключи берутся из файла .env. Здесь можно вписать другие — они важнее."),
-      h("ul", "keylist", KEYS.filter(([k]) => u.admin || !k.startsWith("ARTIFICIAL")).map(([k, n, d, url, where]) => {
-        const st = ME.keys[k], [label, ok] = keyState(st), main = !ok && k === "OPENROUTER_API_KEY";
-        return h("li", {},
-          h("div", {}, h("b", {}, n), h("span", { class: "key-state" + (ok ? " good" : "") }, label), h("small", {}, d)),
-          h("button", { class: main ? "primary" : "chip-btn", onclick: () => keySheet(k, n, url, where) }, ok ? "Сменить" : "Добавить"));
-      }))));
+      h("ul", "keylist", row(first)),
+      h("details", {}, h("summary", {}, "Другие сервисы — необязательно"), h("ul", "keylist", rest.map(row)))));
 
   if (ME.site) {
     body.append(sect("Вход", h("div", "row",
@@ -51,13 +57,14 @@ async function mePage() {
 
 function keySheet(k, name, url, where) {
   const i = h("input", { type: k.endsWith("REGION") ? "text" : "password", autocomplete: "off", "aria-label": name, placeholder: k.endsWith("REGION") ? "northeurope" : "Вставь ключ", spellcheck: "false" });
-  const save = v => api("api/keys", { name: k, value: v }).then(async () => { ME = await api("api/me"); C = await api("api/config"); draw(); closeAll(mePage); });
-  sheet(name,
-    h("p", {}, "Где взять: ", url ? h("a", { href: url, target: "_blank", rel: "noopener" }, where) : where, "."),
+  const save = v => api("api/keys", { name: k, value: v }).then(async () => { ME = await api("api/me"); C = await api("api/config"); draw(); closeAll(route); });
+  sheet(where ? name : "Ключ " + name,
+    where ? h("p", {}, `Где взять: ${where}.`) : h("ol", "steps", ["Зарегистрируйся на openrouter.ai и пополни счёт.", "Открой Keys, создай ключ и поставь ему предел расходов.", ["Скопируй ключ ", h("b", {}, "sk-or-…"), " и вставь сюда."]].map(t => h("li", {}, t))),
+    url && h("a", { class: "outline full", href: url, target: "_blank", rel: "noopener" }, "Открыть " + new URL(url).hostname.replace("www.", "")),
     h("div", "add", i, h("button", { class: "primary", onclick: e => busy(e.currentTarget, () => save(i.value)) }, "Сохранить")),
     ME.keys[k] === "свой" && h("button", { class: "chip-btn", onclick: e => busy(e.currentTarget, () => save("")) }, "Убрать свой ключ"),
     h("p", "dim", "Значение увидит только сервер: он хранит его зашифрованным и отправляет лишь этому сервису."));
-  setTimeout(() => i.focus(), 40);
+  if (where) setTimeout(() => i.focus(), 40);     // у главного ключа сначала шаги: клавиатура телефона их закрыла бы
 }
 
 function passSheet() {
@@ -72,7 +79,7 @@ function passSheet() {
 async function people(p) {
   const again = () => people(p), d = await api("api/people").catch(e => { p.append(h("p", "trouble", e.message)); });
   if (!d) return;
-  const note = h("input", { placeholder: "Для кого — пометка себе", maxlength: 60, "aria-label": "Для кого приглашение" });
+  const note = h("input", { placeholder: "Для кого", maxlength: 60, "aria-label": "Для кого приглашение" });
   fill(p, h("h2", {}, "Люди"),
     h("ul", "keylist",
       d.people.map(x => h("li", {},
@@ -112,18 +119,25 @@ async function gatePage(token) {
     h("label", {}, h("span", {}, "Пароль", joining && h("small", {}, "от 10 знаков")), h("span", "password", pass, eye)),
     b, err);
 
+  const entry = h("section", "entry", joining ? h("p", "wait", "Проверяю приглашение…") : [
+    h("h1", {}, "С возвращением!"), h("p", {}, "Репетитор произношения для своих. Войди, чтобы продолжить занятия."),
+    form, h("small", {}, "Войти можно по приглашению от хозяина.")]);
   fill(box,
     h("section", "gate-art sun",
       h("div", "gate-name", ico("voice", 26), "Репетитор произношения"),
       h("div", "gate-illus", radioArt("home", { city: true }))),
-    h("section", "entry",
-      h("h1", {}, joining ? "Добро пожаловать!" : "С возвращением!"),
-      h("p", {}, joining ? "Приглашение действует. Придумай имя и пароль для входа." : "Репетитор произношения для своих. Войди, чтобы продолжить занятия."),
-      form,
-      h("small", {}, joining ? "Дальше понадобится свой ключ OpenRouter — подскажу, где его взять." : "Войти можно по приглашению от хозяина.")));
+    entry);
 
   if (joining) {
-    try { await api("api/invited?token=" + encodeURIComponent(token || "")); }
-    catch (e) { fill(form, h("p", "trouble", e.message), h("a", { class: "outline full", href: "#login" }, "У меня уже есть вход")); }
+    try {
+      await api("api/invited?token=" + encodeURIComponent(token || ""));
+      fill(entry, h("h1", {}, "Добро пожаловать!"), h("p", {}, "Приглашение действует. Придумай имя и пароль для входа."),
+        form, h("small", {}, "Дальше понадобится свой ключ OpenRouter — подскажу, где его взять."));
+    } catch (e) {
+      if (e.message === LOST) return fill(entry, h("h1", {}, "Нет связи"), h("p", {}, "Проверь интернет и нажми «Ещё раз»."), h("button", { class: "primary full", onclick: () => gatePage(token) }, "Ещё раз"));
+      fill(entry, h("h1", {}, "Приглашение уже не действует"),
+        h("p", {}, "Если принимал его ты — войди со своим именем и паролем. Если нет — попроси новое: ссылка одноразовая и живёт трое суток."),
+        h("a", { class: "primary full", href: "#login" }, "Войти", ico("right", 22)));
+    }
   }
 }

@@ -27,10 +27,11 @@ async function statsPage(box) {
 
   const span14 = _build14(d.days), active14 = span14.filter(x => x.score != null).length;
   const periodLbl = `${span14[0].date.getDate()}–${_fmtDay(span14[13].date, false)}`;
+  const tile = (n, ...forms) => h("div", {}, h("strong", {}, String(n)), plural(n, ...forms).slice(String(n).length + 1));
   const stats = h("div", "statistics",
-    h("div", {}, h("strong", {}, String(active14)), "дней из 14"),
-    h("div", {}, h("strong", {}, String(d.said || 0)), "слов вслух"),
-    h("div", {}, h("strong", {}, String(d.known || 0)), "разных слов"));
+    tile(active14, "день из 14", "дня из 14", "дней из 14"),
+    tile(d.said || 0, "слово вслух", "слова вслух", "слов вслух"),
+    tile(d.known || 0, "разное слово", "разных слова", "разных слов"));
 
   const body = h("div", "page-wrap page-content");
   if (!d.said) {
@@ -42,9 +43,7 @@ async function statsPage(box) {
           ? "За это время ты ничего не говорил вслух."
           : "Здесь появятся твоя точность за 14 дней, «было и стало» своим голосом и трудные звуки."),
         h("a", { class: "primary full split", href: hasKey ? "#talk" : "#sounds" }, hasKey ? "Начать разговор" : "Потренировать звуки", ico("right", 22)),
-        !hasKey && h("div", "key-inline",
-          h("small", {}, "Для разговора нужен ключ OpenRouter, а звуки работают сразу."),
-          h("a", { class: "chip-btn", href: "#me" }, "Добавить ключ"))));
+        !hasKey && keyAsk("Для разговора нужен ключ OpenRouter, а звуки работают сразу.")));
     fill(box, pageHead("Успехи", "mint", "hill", stats, h("span", {}, periodLbl)), body);
     return;
   }
@@ -69,8 +68,10 @@ async function statsPage(box) {
     }
   });
 
-  body.append(
-    h("div", "period", h("h2", {}, "Точность речи"), h("span", {}, "из 100")),
+  const said = days && d.said < 10 ? (await api("api/stats?days=0").catch(() => d)).said : d.said;     // по паре слов балл обманывает: молчим, пока их не десять
+  if (said < 10) body.append(h("div", "period", h("h2", {}, "Точность слов")), h("p", "dim", `Пока мало слов — скажи ещё ${10 - said}.`));
+  else body.append(
+    h("div", "period", h("h2", {}, "Точность слов"), h("span", {}, "из 100")),
     h("div", "reading", valEl, lblEl),
     h("div", "graph", h("div", { class: "ticks", "aria-hidden": "true" }, h("span", {}, "100"), h("span", {}, String(midS)), h("span", {}, String(minS))), h("div", { class: "columns", "aria-hidden": "true" }, cols), range),
     h("div", "axis", h("span", {}, _fmtDay(span14[0].date, true)), h("span", {}, _fmtDay(span14[13].date, true))));

@@ -10,7 +10,7 @@ import hashlib, json, re, shutil, sys, tarfile, urllib.request, zipfile
 from pathlib import Path
 R = Path(__file__).resolve().parent.parent; HF = "https://huggingface.co"; GH = "https://github.com/closeup24/lang-tutor/releases/download"
 # выпуски на GitHub: файл → контрольная сумма. Файл можно и положить в out/ самому
-KIT = ("kit-v3", "kit.zip", "09982d6aa0f6a13b2b23294869ba1ec63509ab85797a39588e11e8697536fcb7")      # слои пяти языков, пороги, словари, образцы голосов
+KIT = ("kit-v4", "kit.zip", "181c5db1d59e1d30f8f52146642e22639810a185651897adfcbe4bdb6bce2e6c")      # слои пяти языков, пороги, словари, образцы голосов
 EXAM = ("kit-v3", "exam.zip", "b702edf7b7d857efd42ceec74436eb861f7937851290da353983e242a8291a44")      # записи нарочных ошибок: прочитали нейроголоса
 SMALL = ("ear-v1", "pxeus_int8.safetensors", "3d6967d4aa4b5dcdf263e23a1b4a7c79b4758d98523a5c27f2100fc3f7591dd0")      # сжатый слух
 EAR = ("changelinglab/PhoneticXeus", "ed64f14aeb0e903a80a825cf67a079aa8f93d3ac")      # закреплено: вместе с весами оттуда берётся код, он просмотрен 25.12.2026

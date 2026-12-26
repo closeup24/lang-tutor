@@ -109,7 +109,10 @@ const source = () => C.aa && h("p", "dim", "«АА» — чужие оценки
 const meter = (v, max, cls = "") => h("span", "errbar " + cls, h("i", { style: `width:${Math.max(2, Math.min(100, 100 * v / max))}%` }));
 
 /* ---------- список моделей этапа ---------- */
-function modelList(stage, changed = () => {}) {
+// нет ключа OpenRouter — говорим один раз над списком; у моделей без него — чей ключ нужен
+const keyRow = ms => !ME.keys?.OPENROUTER_API_KEY && ms.some(m => m.need) && keyAsk("Нужен ключ OpenRouter");
+const needs = m => m.need && !m.need.includes("OpenRouter") && h("p", "need", m.need + ".");
+function modelList(stage, changed = () => {}, ask = true) {
   const box = h("div", "models"), c = target();
   const paint = () => {
     const ms = [...C.stages[stage]], now = chosen(stage); if (!ms.some(m => m.id === now.id)) ms.unshift(now);
@@ -121,7 +124,7 @@ function modelList(stage, changed = () => {}) {
       return h("div", "model" + (on ? " on" : "") + (m.need ? " off" : ""),
         h("label", {}, h("input", { type: "radio", name, checked: on, disabled: !!m.need, onchange: () => { choose(stage, m.id, null); paint(); changed(); } }),
           h("span", {}, h("b", {}, m.name), m.best && h("em", {}, "советуем"), h("small", {}, m.note + (my ? `; вслепую ты выбрал её ${my[0]} из ${my[1]}` : "")))),
-        m.need && h("p", "need", "Выключена: " + m.need + "."),
+        needs(m),
         h("div", "facts3", cell("час", money(m.hour), meter(m.hour || 0, top)), cell("ждать", m.sec == null ? "—" : num(m.sec, 1) + " с", m.sec != null && meter(m.sec, slow)),
           cell(ten ? "судьи" : "сила", p == null ? "—" : num(p) + (ten ? "" : "%"), p != null && meter(p, ten ? 10 : 100, "up")),
           stage === "voice" && m.alive != null && cell("живость", m.alive + "%", meter(m.alive, 100, "up")),
@@ -131,7 +134,7 @@ function modelList(stage, changed = () => {}) {
     })), TOKENS.includes(stage) && market(stage, () => { paint(); changed(); }));
   };
   paint();
-  return h("div", {}, h("p", "dim", `Час — цена шага за час разговора (${C.hour.turns} реплик). Ждать — до ${stage === "voice" ? "первого звука" : stage === "talk" ? "первого предложения" : "ответа"}. ${stage === "talk" ? "Судьи" : "Сила"} — ${S1[stage]}, язык: ${C.langs[c].name}.`), box, source());
+  return h("div", {}, h("p", "dim", `Час — цена шага за час разговора (${C.hour.turns} реплик). Ждать — до ${stage === "voice" ? "первого звука" : stage === "talk" ? "первого предложения" : "ответа"}. ${stage === "talk" ? "Судьи" : "Сила"} — ${S1[stage]}, язык: ${C.langs[c].name}.`), ask && keyRow(C.stages[stage]) || "", box, source());
 }
 
 async function sellerSheet(stage, m, done) {
@@ -166,7 +169,7 @@ function market(stage, done) {     // любая модель OpenRouter
 }
 
 /* ---------- голос: послушать до выбора ---------- */
-function voiceList(changed = () => {}) {
+function voiceList(changed = () => {}, ask = true) {
   const c = target(), F = [TRYOUT[c], ...C.langs[c].phrases.slice(0, 3)];
   const i = h("textarea", { class: "big", rows: 2, lang: c, "aria-label": "Фраза для пробы", spellcheck: "false" }, F[0]);
   const box = h("div", "voices"), by = {};
@@ -175,7 +178,7 @@ function voiceList(changed = () => {}) {
     h("section", m.need ? "off" : "",
       h("h3", {}, m.name, m.best && h("em", {}, "советуем")),
       h("p", "dim", [money(m.hour) + " в час", m.sec != null && `первый звук ${num(m.sec, 1)} с`, m.alive != null && `живее ElevenLabs в ${m.alive}%`, m.aa && `Elo ${m.aa}`].filter(Boolean).join(" · ")),
-      h("p", {}, m.note + "."), m.need && h("p", "need", "Выключен: " + m.need + "."),
+      h("p", {}, m.note + "."), needs(m),
       h("div", "who", by[m.id].map(([k, v]) => h("div", "one" + (k === voice() ? " on" : ""),
         !m.need && playBtn(() => sayUrl(i.value.slice(0, 200), { voice: k }), "", "round", "Послушать " + v.name),
         h("button", { disabled: !!m.need, "aria-pressed": String(k === voice()), onclick: () => { set({ voice: k }); paint(); changed(); } },
@@ -183,5 +186,5 @@ function voiceList(changed = () => {}) {
   paint();
   return h("div", {}, h("p", {}, "Нажми на воспроизведение, чтобы послушать, и на имя, чтобы выбрать."), i,
     h("div", "row small", F.map((f, n) => h("button", { class: "chip-btn", onclick: () => { i.value = f; } }, ["Живая", "Простая", "Трудная", "Длинная"][n]))),
-    box, h("p", "dim", "Живость мерили вслепую; Elo — сравнения людей на Artificial Analysis."), source());
+    ask && keyRow(C.stages.voice) || "", box, h("p", "dim", "Живость мерили вслепую; Elo — сравнения людей на Artificial Analysis."), source());
 }

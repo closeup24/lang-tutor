@@ -108,7 +108,16 @@ def sample(code: str, text: str, v: int = 0, slow: bool = False) -> Path:
     return MODELS / "voice" / code / (hashlib.sha1(f"{text.strip().lower()}|{v}|{int(slow)}".encode()).hexdigest()[:16] + ".ogg")
 
 
+FAR, BETTER = 14, 6                                    # «сказано другое»: так далеко от просьбы не бывает ни у носителей, ни у учеников (lab/other_word.py)
 NOTHING = dict(level=None, got=False, heard="", tip="", good="", others=[], unsure=True)
+
+
+def off(r: dict, usual: bool = False) -> str:
+    """Почему попытку судить нельзя: quiet — почти ничего не слышно, other — прозвучало другое слово. usual — это обычная подмена звука, её судим."""
+    v = [p["level"] for w in r["words"] for p in w["phones"]]; n = len(r["heard"].split()) if "heard" in r else len(v)
+    if not v or not n:
+        return "quiet"
+    return ("quiet" if n * 3 < len(v) else "other") if r.get("rival", -99) > BETTER or not usual and (r.get("gap", 0) > FAR or sum(x < 30 for x in v) > .5 * len(v)) else ""
 
 
 def hint(L, s: dict, heard: str | int) -> dict | None:
@@ -121,8 +130,8 @@ def judge(code: str, s: dict, text: str, r: dict) -> dict:
     L = lang(code); x = next((x for x in s["steps"] if x["text"] == text), None); P = [q for q in places(code, s, text, x and x["hits"]) if q[0] < len(r["words"])]
     every = [p["level"] for w in r["words"] for p in w["phones"]]; near = {(w, i): q for w, i, *q in r.get("aim", ())}; usual = {x.lstrip("ˈ") for x in s["heard"]}
     known = any(near.get((w, i), [100])[0] < 55 and r["words"][w]["phones"][i]["heard"].lstrip("ˈ") in usual for w, i, _ in P)      # «мил» вместо «мыл»: другие все три звука, но это обычная подмена
-    if not P or not every or not known and sum(v < 30 for v in every) > .5 * len(every):       # половина звуков не похожа: сказано что-то другое или не слышно
-        return NOTHING
+    if why := off(r, known) or not P and "quiet":
+        return NOTHING | dict(why=why)
     def look(w, i):
         """(уровень, звук, что вместо него). Решает прицел; общая мерка вмешивается, если прозвучало что-то совсем другое."""
         W = r["words"][w]; p = W["phones"][i]

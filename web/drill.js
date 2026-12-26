@@ -44,7 +44,7 @@ async function soundsPage() {
 
 /* ---------- тренировка: экран ---------- */
 const PHASES = { ready: ["sky", "Послушай и повтори"], sample: ["mint", "Послушай"], wait: ["neutral", "Твоя очередь"], you: ["sun", "Теперь ты"], hush: ["sky", "Скажи вслух"], think: ["lilac", "Сравниваю"],
-  unsure: ["sky", "Не разобрал"], almost: ["sky", "Почти"], yes: ["mint", "Вот оно!"],
+  allow: ["neutral", "Нужен микрофон"], lost: ["neutral", "Нет связи"], unsure: ["sky", "Не расслышал"], almost: ["sky", "Почти"], yes: ["mint", "Вот оно!"],
   pause: ["neutral", "Пауза"], done: ["mint", "Получилось"], later: ["neutral", "Оставим на завтра"], ask: ["lilac", "Что прозвучало?"], right: ["mint", "Верно"], wrong: ["sky", "Нет, другое"],
     heard: ["mint", "На слух готово"], mute: ["neutral", "Пока без голоса"] };
 const step = d => d.steps[d.i], other = () => jump("#sounds"), talkNow = () => jump("#talk");
@@ -57,7 +57,7 @@ async function drillPage(id, word) {
   if (location.hash !== hash) return;
   const last = data.takes?.at(-1), d = dr = { id, word, data, steps: route3(data, word, last?.level), i: 0, t: 0, v: 0, fails: 0, quiet: 0, tries: last ? [{ level: last.level, turn: last.turn, old: true }] : [],
     hands: localStorage.hands !== "0", q: Promise.resolve(), ear: word === EAR && data.ear?.length > 0, clips: {} };
-  d.mute = !(await clip(d, d.ear ? data.ear[0].a : step(d).text)); if (dr !== d) return;     // образца нет — сразу знаем и не обещаем «Послушай»
+  let lost; d.mute = !(await clip(d, d.ear ? data.ear[0].a : step(d).text).catch(() => lost = true)); if (dr !== d) return;     // образца нет — сразу знаем и не обещаем «Послушай»
   d.coin = letter(d.ear ? "?" : data.letter, d.ear ? null : last?.level ?? null, { size: 200 }); d.coin.classList.add("hero"); d.coin.classList.toggle("quiz", d.ear);
   d.title = h("h1", { "aria-live": "polite" }); d.goal = h("button", { class: "dr-goal", onclick: () => replay(d) }); d.tr = h("p", "dr-tr"); d.help = h("div", "dr-help"); d.acts = h("div", "dr-acts");
   d.toggle = h("button", { class: "dr-hands", role: "switch", "aria-checked": d.hands,
@@ -71,15 +71,15 @@ async function drillPage(id, word) {
       bars()), d.title, d.goal, d.tr);
   fill(box, d.field, h("section", "dr-body", d.help, d.acts));
   // зашли прямо по адресу: звук браузер даёт только после касания
-  if (d.ear && d.mute) paint(d, "mute"); else if (navigator.userActivation && !navigator.userActivation.hasBeenActive) paint(d, "ready"); else d.ear ? ask(d) : run(d);
+  if (lost) paint(d, "lost"); else if (d.ear && d.mute) paint(d, "mute"); else if (navigator.userActivation && !navigator.userActivation.hasBeenActive) paint(d, "ready"); else d.ear ? ask(d) : run(d);
 }
 function stopDrill() {     // ушли со страницы: микрофон закрыт, звук остановлен
   const d = dr; if (!d) return; dr = null; quit(d); d.lock?.then(l => l?.release()).catch(() => {}); d.stream?.getTracks().forEach(t => t.stop());
     d.mic?.catch(() => {}).then(() => { d.stream?.getTracks().forEach(t => t.stop()); d.vad?.destroy(); });
 }
-function quit(d) { d.t++; try { one?.stop(); } catch {} d.heard?.(null); d.help?.removeAttribute("data-on"); }
+function quit(d) { d.t++; d.line = ""; try { one?.stop(); } catch {} d.heard?.(null); d.help?.removeAttribute("data-on"); }
 addEventListener("hashchange", e => { const was = new URL(e.oldURL).hash; if (!location.hash.startsWith("#drill")) stopDrill(); else if (!was.startsWith("#drill")) cameFrom = was || "#talk"; });
-document.addEventListener("visibilitychange", () => { if (document.hidden && dr && !["ready", "done", "later", "heard"].includes(dr.phase)) pause(dr); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && dr && !["ready", "allow", "lost", "done", "later", "heard"].includes(dr.phase)) pause(dr); });
 const pause = d => { quit(d); paint(d, "pause"); };
 // Кнопку под пальцем не подменяем: часть экрана рисуется заново, только когда меняется её содержание.
 function keep(box, key, make) {
@@ -94,7 +94,7 @@ function paint(d, phase = d.phase, title) {
     d.goal.dataset.key = key; fill(d.goal, marked(goal, d.ear ? null : s.hit), !d.mute && icon("audio", 25)); d.goal.setAttribute("aria-label", (d.mute ? "Повторить: " : "Послушать образец: ") + goal); }
   if (d.dots) { const at = phase === "done" ? d.steps.length : d.i + (phase === "yes"); d.dots.setAttribute("aria-label", `Ступень ${d.i + 1} из ${d.steps.length}`);
     fill(d.dots, d.steps.map((_, i) => h("i", i < at ? "on" : ""))); }
-  d.tr.textContent = d.ear ? (goal ? sense(P, d.right) : "") : s.tr || ""; help(d, phase, s, r); acts(d, phase, s);
+  d.tr.textContent = d.ear ? (goal ? sense(P, d.right) : "") : s.tr || (s.kind === "part" ? "слог" : ""); help(d, phase, s, r); acts(d, phase, s);
 }
 // «быть, а не „квартира“» — смысл каждого из двух слов
 const sense = (P, k) => { const m = (P.tr || "").match(/^(.+?), а не «(.+)»$/); return m ? m[k === "a" ? 1 : 2] : k === "a" ? P.tr || "как надо" : "с ошибкой"; };
@@ -110,6 +110,8 @@ function help(d, phase, s, r) {
   const D = d.data, end = ["done", "later"].includes(phase), miss = r && !r.got && !r.unsure && !end && r.mouth, tip = r && !r.got && !end && r.tip || D.tip || "",
     [first, rest] = tip.match(/^(.+?[.!?])\s+(.+)$/s)?.slice(1) || [tip, ""];
   if (d.ear) { d.count.textContent = d.pair && phase !== "heard" ? `${Math.min(6, d.n + (phase === "ask" ? 1 : 0))} из 6` : ""; reveal(d, phase); }
+  const line = phase === "allow" ? "Сейчас спросят разрешение — нажми «Разрешить»." : phase === "lost" ? "Проверь интернет и нажми «Ещё раз»." : ["unsure", "pause"].includes(phase) && d.line;
+  if (line) return keep(d.help, phase + line, () => h("p", "dr-line", line));
   if (phase === "mute") return keep(d.help, phase, () => h("p", "dr-line", "Слушать пока нечего: образцы голоса ещё не записаны. Сказать самому уже можно."));
   if (d.ear) return keep(d.help, "ear" + d.n + phase, () => phase === "heard" ? h("p", "dr-line",
     `Верно ${d.ok} из ${d.n}. ${d.ok === d.n ? "Разницу слышишь — теперь скажи сам." : "Разницу ловишь ухом — рту будет проще."}`) :
@@ -138,12 +140,13 @@ function acts(d, phase, s) {
     go = (text, from, ic = "mic") => b("go", "primary", ic, text, () => d.ear ? ask(d) : run(d, from));
   const slow = () => b("slow", "soft", "clock", "Медленнее", () => { d.slow = !d.slow; run(d); }, { "aria-pressed": !!d.slow }), pace = (...x) => d.mute ? x : [slow(), ...x],
     stop = () => b("stop", "soft", "pause", "Пауза", () => pause(d));
-  const next = d.next != null && d.steps[d.next], kind = d.ear ? "ear" : phase === "done" || phase === "later" || phase === "pause" ||
+  const next = d.next != null && d.steps[d.next], paid = !!ME.keys?.OPENROUTER_API_KEY, ear = (cls, text = "На слух") => b("ear", cls, "ear", text, () => jump(soundLink(d.id, EAR))),
+    kind = ["allow", "lost"].includes(phase) ? phase : d.ear ? "ear" : phase === "done" || phase === "later" || phase === "pause" ||
     phase === "ready" ? phase : d.hands ? "auto" : phase === "yes" ? "yes" : ["almost", "unsure", "hush"].includes(phase) ? "again" : phase === "wait" ? "wait" : "busy";
-  const row = { ready: () => [go("Начать", "", "play")], pause: () => pace(go("Дальше", "", "play")), auto: () => pace(stop()), busy: () => pace(stop()), wait: () => pace(go("Моя очередь", "you")),
+  const row = { allow: () => [], lost: () => [go("Ещё раз", "", "repeat")], ready: () => [go("Начать", "", "play")], pause: () => pace(go("Дальше", "", "play")), auto: () => pace(stop()), busy: () => pace(stop()), wait: () => pace(go("Моя очередь", "you")),
     again: () => pace(go("Ещё раз", "you")), yes: () => [go(next ? next.kind === "phrase" ? "Теперь фраза" : "Дальше" : "Готово", "next", "next")],
-    done: () => [b("other", "outline", "", "Другой звук", other), b("talk", "primary", "talk", "В разговор", talkNow)],
-      later: () => [b("talk", "outline", "", "В разговор", talkNow), deaf(d) ? b("ear", "primary", "ear", "На слух", () => jump(soundLink(d.id, EAR))) : b("other", "primary", "", "Другой звук", other)],
+    done: () => paid ? [b("other", "outline", "", "Другой звук", other), b("talk", "primary", "talk", "В разговор", talkNow)] : [!d.mute && d.data.ear?.length > 0 && ear("outline"), b("other", "primary", "", "Другой звук", other)],     // без ключа разговора нет — туда и не зовём
+      later: () => [paid ? b("talk", "outline", "", "В разговор", talkNow) : deaf(d) && b("other", "outline", "", "Другой звук", other), deaf(d) ? ear("primary") : b("other", "primary", "", "Другой звук", other)],
     ear: () => phase === "heard" || phase === "mute" ? [go2(d, b)] : phase === "pause" ||
       phase === "ready" ? [go("Слушать", "", "play")] : [b("again", "soft", "repeat", "Ещё раз", () => ask(d, true)), b("skip", "soft", "mic", "Сказать", () => speak(d))] }[kind];
   keep(d.acts, kind + (d.ear ? ["heard", "mute"].includes(phase) ? 1 : phase === "pause" || phase === "ready" ? 2 : 3 : "") + !!d.slow + !!d.mute + (kind === "yes" ? next?.kind : ""), row);
@@ -159,8 +162,8 @@ function tipSheet(d, miss, tip) {     // разрез рта крупно; тр�
 
 /* ---------- звук: образец, своя запись, сигналы ---------- */
 const clip = (d, text, { v = 0, slow } = {}) => d.clips[[text, v, !!slow]] ??= (async () => {     // запись образца; нет её — озвучит синтез, нет и ключей — null: тренируемся без голоса
-  const get = async url => { const r = await fetch(at(url)).catch(() => null); return r?.ok ? r.arrayBuffer() : null; };
-  const b = await sampleOf(text, { v, slow }) || !d.noSay && await get(sayUrl(text, slow ? { rate: -2 } : {})) || (v || slow) && await sampleOf(text); if (!b) d.noSay = true; return b || null;
+  const get = async url => { const r = await fetch(at(url)).catch(() => { delete d.clips[[text, v, !!slow]]; throw new Error(LOST); }); return r.status === 200 ? r.arrayBuffer() : null; };     // обрыв сети — не «образца нет»: спросим снова
+  const b = await get(sampleUrl(text, { v, slow })) || !d.noSay && await get(sayUrl(text, slow ? { rate: -2 } : {})) || (v || slow) && await get(sampleUrl(text)); if (!b) d.noSay = true; return b || null;
 })();
 async function spoken(d, text, o) { const t = d.t, b = await clip(d, text, o); if (dr !== d || d.t !== t) return; d.mute = !b; if (b) await play(b); }
 const manner = d => ({ v: d.v, slow: d.slow }), model = d => spoken(d, step(d).text, manner(d));
@@ -176,35 +179,44 @@ function beep(...tones) {     // тихие сигналы: [частота, н�
 
 /* ---------- микрофон ---------- */
 const openMic = d => d.mic ??= (async () => {
-  d.vad = await vad.MicVAD.new(eager({ startOnLoad: false, redemptionMs: 850, submitUserSpeechOnPause: false, getStream: async () => d.stream = await micStream(), pauseStream: async () => {},
+  d.vad = await vad.MicVAD.new(eager({ startOnLoad: false, redemptionMs: 850, submitUserSpeechOnPause: false, getStream: async () => d.stream = d.stream?.active ? d.stream : await micStream(), pauseStream: async () => {},
     resumeStream: async s => s,
     onFrameProcessed: (p, f) => { if (d.heard && f) d.field.style.setProperty("--lvl", Math.min(1, Math.sqrt(f.reduce((a, x) => a + x * x, 0) / f.length) * 9).toFixed(2)); },
     onSpeechStart: () => d.heard && limit(d, 12), onVADMisfire: () => d.heard && limit(d, 8), onSpeechEnd: (a, early) => d.heard?.(Object.assign(wav(a), { early })) }, () => d.heard ? {} : null));
   await d.vad.start(); if (!d.heard) await d.vad.pause();
 })();
+const unasked = async () => { try { return (await navigator.permissions.query({ name: "microphone" })).state === "prompt"; } catch { return false; } };
+const permit = d => d.asking ??= micStream().then(s => dr === d ? d.stream = s : s.getTracks().forEach(t => t.stop())).finally(() => d.asking = null);     // ушли, не ответив, — микрофон не оставляем
+const noMic = (d, e) => { if (e === STOP || dr !== d) return; if (!navigator.onLine) return paint(d, "lost"); paint(d, "pause", "Нет микрофона"); micSheet(e, () => dr === d && run(d)); };
 const limit = (d, s) => { clearTimeout(d.timer); d.timer = setTimeout(() => d.heard?.(null), s * 1000); }, sw = (d, on) => d.q = d.q.then(() => dr === d && (on ? d.vad.start() : d.vad.pause())).catch(() => {});
 // одна фраза; тишина — null
 const phrase = d => new Promise(ok => { d.heard = a => { clearTimeout(d.timer); d.heard = null; d.field.style.setProperty("--lvl", 0); sw(d, false); ok(a); }; limit(d, 8); d.vad.setOptions({ redemptionMs: step(d).kind === "phrase" ? 850 : 600 }); sw(d, true); });     // в слове пауз не бывает — ждём меньше
 
 /* ---------- круг тренировки ---------- */
 const circle = d => { quit(d); const t = d.t; return async p => { const x = await p; if (dr !== d || d.t !== t) throw STOP; return x; }; };     // ждём шаг; за это время ушли или нажали другое — круг кончен
-const broke = (d, e, title) => { if (e === STOP || dr !== d) return; paint(d, "pause", title); oops(e); };
+const broke = (d, e, title) => { if (e === STOP || dr !== d) return; if (e.message === LOST) return paint(d, "lost"); paint(d, "pause", title); oops(e); };
 function replay(d) { if (d.ear) return again(d, d.right); if (["done", "later", "ready"].includes(d.phase)) return d.mute ? null : model(d).catch(oops); run(d); }
 async function run(d, from = "") {     // from: "" — с образца, "you" — сразу моя очередь, "next" — следующая ступень
   const on = circle(d); if (from === "next") { if (d.next == null) return paint(d, "done"); forward(d); from = ""; }
-  openMic(d).catch(() => {}); d.lock ??= navigator.wakeLock?.request("screen").catch(() => null);
   try {
+    if (!d.stream?.active && await on(unasked())) { paint(d, "allow"); try { await on(permit(d)); } catch (e) { return noMic(d, e); } }     // впервые: сначала разрешение, иначе образец звучит под окном запроса
+    openMic(d).catch(() => {}); d.lock ??= navigator.wakeLock?.request("screen").catch(() => null);
     for (;;) {
       const s = step(d); if (from !== "you") {
         if (!d.mute) paint(d, "sample", d.say); d.mute = !(await on(clip(d, s.text, manner(d)))); if (!d.mute) { paint(d, "sample", d.say); d.say = ""; await on(model(d)); d.v ^= 1; }
         if (!d.hands) return paint(d, "wait", d.mute && d.say);
       }
-      from = ""; try { await on(openMic(d)); } catch (e) { if (e !== STOP) d.mic = null; return broke(d, e === STOP ? e : new Error(micError(e)), "Нет микрофона"); }
+      from = ""; try { await on(openMic(d)); } catch (e) { if (e !== STOP) d.mic = null; return noMic(d, e); }
       paint(d, "you", d.mute && (d.say || "Скажи вслух")); d.say = ""; beep([880, 0, .07]); await on(hold(120)); const a = await on(phrase(d));
       if (!a) { if (++d.quiet > 1) return paint(d, "pause"); paint(d, "hush"); if (!d.hands) return; await on(hold(1100)); continue; }
       paint(d, "think"); const r = await on(api(`api/drill/${enc(d.id)}?text=${enc(s.text)}`, a)); d.quiet = 0;
-      if (r.unsure) { d.vague = !d.vague; paint(d, "unsure"); if (!d.hands) return; await on(hold(1300)); from = d.vague ? "you" : ""; continue; }     // не расслышали — не считаем; второй раз подряд — снова образец
-      d.r = r; d.vague = false; d.tries.push({ level: r.level, turn: r.turn, blob: a, from: r.from, to: r.to, kind: s.kind }); d.coin.level(r.level);
+      if (r.unsure) {     // не засчитываем и говорим, что исправить; второй раз подряд — снова образец, третий — пауза
+        const other = r.why === "other", what = s.kind === "phrase" ? "эту фразу" : `«${s.text}»`; d.vague = (d.vague || 0) + 1;
+        if (d.vague > 2) { d.vague = 0; d.line = other ? `Скажи только ${what} и нажми «Дальше».` : "Поднеси телефон ближе и нажми «Дальше»."; return paint(d, "pause", other ? "Другое слово?" : "Плохо слышно"); }
+        d.line = other ? `Скажи только ${what}.` : "Скажи громче, телефон ближе."; paint(d, "unsure", other ? "Другое слово?" : ""); if (!d.hands) return;
+        await on(hold(1900)); d.line = ""; from = d.vague === 1 ? "you" : ""; continue;
+      }
+      d.r = r; d.vague = 0; d.tries.push({ level: r.level, turn: r.turn, blob: a, from: r.from, to: r.to, kind: s.kind }); d.coin.level(r.level);
       if (r.got) {
         d.fails = 0; d.next = d.i + 1 < d.steps.length ? d.i + 1 : null; paint(d, "yes"); beep([660, .25, .16], [990, .4, .34]); if (!d.hands) return;
         await on(hold(1900)); if (d.next == null) return paint(d, "done"); forward(d); continue;
@@ -219,7 +231,8 @@ async function run(d, from = "") {     // from: "" — с образца, "you" 
 function route3(data, word, level) {     // маршрут на минуту: слово из поправки (или слог, если звук ещё слабый) → слова → фраза; берём то, чего давно не было
   const S = [...data.steps], used = Object.fromEntries((data.takes || []).map(x => [x.text, x.at])),
     take = kind => { const z = S.filter(s => s.kind === kind).sort((a, b) => (used[a.text] || 0) - (used[b.text] || 0) || Math.random() - .5)[0]; if (z) S.splice(S.indexOf(z), 1); return z; };
-  const own = word && S[0]?.text.toLowerCase() === word.toLowerCase() && S.shift(), z = [own || (level ?? 0) < 60 && take("part"), take("word"), !own && take("word"), take("phrase")].filter(Boolean);
+  const own = word && S[0]?.text.toLowerCase() === word.toLowerCase() && S.shift(), first = !own && S.find(s => s.kind === "word"); if (first) S.splice(S.indexOf(first), 1);     // первым словом — то, что на плитке
+  const z = [own || (level ?? 0) < 60 && take("part"), first, take("word"), take("phrase")].filter(Boolean);
     return z.length ? z : data.steps;
 }
 function forward(d) { d.i = d.next; d.next = null; d.fails = 0; d.r = null; d.slow = false; d.say = step(d).kind === "phrase" ? "Теперь фраза" : ""; }

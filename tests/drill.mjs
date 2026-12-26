@@ -2,7 +2,7 @@
 //   node tests/drill.mjs            круг целиком: удача, «почти», третья неудача, тишина, «не разобрал», без рук и с касаниями, на слух, уход со страницы, ширины
 //   node tests/drill.mjs mic        настоящий поиск речи по поддельному микрофону out/mic.wav (готовит tests/mic.py): микрофон открыт один раз
 //   LT_REAL=1 node tests/drill.mjs mic   то же, но оценивает сервер; LT_MIC — своя запись вместо out/mic.wav
-// Части (sounds lesson trouble touch byEar widths empty silent mic; themes — только снимки) независимы: их можно гнать рядом, дав каждой свой LT_PORT=1, 2, 3…
+// Части (sounds lesson first trouble touch byEar offline widths empty silent mic; themes — только снимки) независимы: их можно гнать рядом, дав каждой свой LT_PORT=1, 2, 3…
 // LT_JOIN — ссылка-приглашение: сначала завести человека на сайте со входом.
 // LT_URL — адрес, LT_SHOTS — папка для снимков.
 import { spawn } from "node:child_process";
@@ -41,9 +41,11 @@ const stub = `(() => { const D = window.D = { posts: [], early: {}, ear: [], sai
     [["RIFF",0],["WAVEfmt ",8],["data",36]].forEach(([t, o]) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)))); b.setUint32(4, 36 + n * 2, true); b.setUint32(16, 16, true); b.setUint16(20, 1, true);
     b.setUint16(22, 1, true); b.setUint32(24, 16000, true); b.setUint32(28, 32000, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); b.setUint32(40, n * 2, true);
     f.forEach((v, i) => b.setInt16(44 + i * 2, v * 32767, true)); return b.buffer; };
-  const gum = navigator.mediaDevices?.getUserMedia.bind(navigator.mediaDevices); if (gum) navigator.mediaDevices.getUserMedia = async c => { const s = await gum(c); D.mic++; D.stream = s; return s; };
+  const gum = navigator.mediaDevices?.getUserMedia.bind(navigator.mediaDevices); if (gum) navigator.mediaDevices.getUserMedia = async c => { if (D.asks) await new Promise(r => setTimeout(r, D.asks)); if (D.deny) throw new DOMException("Permission denied", "NotAllowedError"); const s = await gum(c); D.mic++; D.stream = s; return s; };
+  navigator.permissions.query = async () => ({ state: D.perm || "granted" });
   ${REAL ? "return;" : ""}
   window.fetch = async (u, o = {}) => { const x = new URL(u?.url || u, document.baseURI), p = decodeURIComponent(x.pathname), q = x.searchParams;
+    if (D.off && p.includes("/api/")) throw new TypeError("Failed to fetch");
     if (p.endsWith("/api/today")) return J({ sound: D.empty ? null : { id: "č", letter: "č", word: "černou", tr: "чёрный", level: 41, why: "вчера трижды вышло «ц»" }, words: { n: 3, list: [] }, last: null });
     if (p.endsWith("/api/drill")) return J({ clean: 75, sounds: L.map(([id, letter, word, tr, level, as]) => ({ id, letter, word, tr, level: D.empty ? null : level, as, best: level, tries: 3, last: 1766730000,
       due: false, hard: false })) });
@@ -74,7 +76,7 @@ async function sounds() {
     ok("доска: три группы, сверху звук дня", await js(`document.querySelectorAll("#sounds h2").length === 3 && document.querySelector(".dr-first strong").textContent === "černou"`)); await shot("sounds");
 }
 async function lesson() {
-  await js(`D.next = [{ level: 58, got: false }, { level: 88, got: true }, { level: 81, got: true }, { level: 84, got: true }]; localStorage.removeItem("hands")`); const t0 = Date.now();
+  await js(`ME.keys.OPENROUTER_API_KEY = "свой"; D.next = [{ level: 58, got: false }, { level: 88, got: true }, { level: 81, got: true }, { level: 84, got: true }]; localStorage.removeItem("hands")`); const t0 = Date.now();
     await js(`document.querySelector("#sounds .primary").click()`); await at("sample");
     ok("слово из поправки — первым", await js(`document.querySelector(".dr-goal span").textContent === "černou" && document.querySelector(".dr-goal em").textContent === "č"`));
   await at("you"); ok("микрофон открыт", await js(`D.mic === 1`)); await at("think"); await at("almost");
@@ -87,6 +89,26 @@ async function lesson() {
   await press("talk"); await until(`location.hash === "#talk"`, 3, "разговор"); await sleep(200);
     ok("ушли в разговор — микрофон отпущен", await js(`D.open === 0 && D.stream.getTracks().every(t => t.readyState === "ended")`));
 }
+async function first() {     // самый первый раз: спросили разрешение — и только потом образец; без ключа в разговор не зовём
+  const line = () => js(`document.querySelector(".dr-line")?.textContent || ""`), key = await js(`ME.keys.OPENROUTER_API_KEY`), id = "#drill/" + encodeURIComponent("č");
+  await js(`Object.assign(D, { perm: "prompt", asks: ${SHOTS ? 2500 : 900}, mic: 0, said: [], posts: [], next: [] }); ME.keys.OPENROUTER_API_KEY = ""; localStorage.removeItem("hands")`); await go(id); await at("allow", 3);
+    ok("первый раз: «Нужен микрофон», образец молчит", (await title()) === "Нужен микрофон" && /Разрешить/.test(await line()) && await js(`document.querySelectorAll(".dr-acts button").length === 0`), await line()); await shot("allow");
+  await at("sample", 5); ok("разрешили — звучит образец, микрофон один", await js(`D.mic === 1`)); ok("слог подписан", await js(`document.querySelector(".dr-tr").textContent === "слог"`), await js(`document.querySelector(".dr-goal").textContent`));
+  await at("done", 30); ok("слово с плитки — первым из слов", await js(`D.posts[1].text === "čaj"`), await js(`D.posts.map(x => x.text).join(" → ")`));
+    ok("конец без ключа: «На слух» и «Другой звук», в разговор не зовём", await js(`document.querySelector(".dr-acts").textContent === "На слухДругой звук" && document.querySelector(".dr-acts .primary").dataset.k === "other"`)); await shot("done_nokey");
+  await js(`Object.assign(D, { asks: 100, deny: true, said: [] })`); await go("#sounds"); await go(id); await until(`document.querySelector("dialog[open]")`, 5, "окно про микрофон");
+    ok("отказ: где разрешить, без 127.0.0.1", await js(`(t => /запрещён/.test(t) && /Микрофон/.test(t) && /Попробовать снова/.test(t) && !/127|HTTPS/.test(t))(document.querySelector("dialog").textContent)`), await js(`document.querySelector("dialog p").textContent`)); await shot("denied");
+  await js(`D.deny = false; D.perm = "granted"; document.querySelector("dialog .primary").click()`); await at("you", 6); ok("«Попробовать снова» продолжает", await js(`!document.querySelector("dialog[open]")`));
+  await go("#sounds"); await sleep(200); ok("ушли — микрофон отпущен", await js(`D.open === 0 && D.stream.getTracks().every(t => t.readyState === "ended")`));
+  await js(`Object.assign(D, { asks: 700, perm: "prompt" })`); await go(id); await at("allow", 3); await go("#sounds"); await sleep(1000); ok("ушли, не ответив, — микрофон не остаётся включённым", await js(`D.stream.getTracks().every(t => t.readyState === "ended")`));
+  await js(`Object.assign(D, { perm: "", asks: 0, posts: [] }); ME.keys.OPENROUTER_API_KEY = ${JSON.stringify(key)}`);
+}
+async function offline() {     // пропала сеть: так и говорим, а не «образцов ещё нет»
+  const lost = () => js(`document.querySelector(".dr-field h1").textContent === "Нет связи" && document.querySelector(".dr-acts").textContent === "Ещё раз" && !document.querySelector("dialog[open]")`), id = "#drill/" + encodeURIComponent("č");
+  await go("#sounds"); await go(id + "/~ear"); await at("ask"); await js(`D.off = true`); await press("a"); await at("lost", 12); ok("на слух без сети: «Нет связи» и «Ещё раз»", await lost(), await js(`document.querySelector(".dr-line").textContent`)); await shot("lost");
+  await js(`D.off = false`); await press("go"); await at("ask"); ok("сеть вернулась — упражнение продолжается", true);
+  await js(`D.next = []`); await go("#sounds"); await go(id); await at("you"); await js(`D.off = true`); await at("lost", 12); ok("тренировка без сети — то же, без окна с ошибкой", await lost()); await js(`D.off = false`); await press("go"); await at("yes", 12); ok("«Ещё раз» — и дальше", true); await go("#sounds");
+}
 async function trouble() {
   await js(`Object.assign(D, { posts: [], said: [], mic: 0, next: [{ level: 30, got: false }, { level: 41, got: false }, { level: 52, got: false }, { level: 60, got: false }, { level: 60, got: false }, { level: 66, got: false }] })`); await go("#drill/" + encodeURIComponent("č") + "/" + encodeURIComponent("černou"));
   await until(`document.querySelector(".dr-field h1")?.textContent === "Давай проще"`, 30, "упрощение");
@@ -94,7 +116,12 @@ async function trouble() {
     await at("later", 30); ok("ещё три — «оставим на завтра»", await js(`/Было 41, стало 66/.test(document.querySelector(".dr-line").textContent)`), await js(`document.querySelector(".dr-line").textContent`));
     await shot("later");
   await js(`Object.assign(D, { posts: [], next: [{ unsure: true, level: null }, { level: 90, got: true }] })`); await go("#sounds"); await go("#drill/" + encodeURIComponent("č")); await at("unsure", 10);
-    await at("yes", 10); ok("«не разобрал» не считается попыткой", await js(`document.querySelectorAll(".dr-steps b").length === 1`)); await press("stop").catch(() => {});
+    ok("причины нет — «Не расслышал» и что сделать", (await title()) === "Не расслышал" && await js(`/громче/.test(document.querySelector(".dr-line").textContent)`)); await shot("quiet");
+    await at("yes", 10); ok("«не расслышал» не считается попыткой", await js(`document.querySelectorAll(".dr-steps b").length === 1`)); await press("stop").catch(() => {});
+  await js(`Object.assign(D, { posts: [], next: [1, 2, 3].map(() => ({ unsure: true, level: null, why: "other" })) })`); await go("#sounds"); await go("#drill/" + encodeURIComponent("č")); await at("unsure", 10);
+    ok("другое слово — назвали нужное", (await title()) === "Другое слово?" && await js(`(w => document.querySelector(".dr-line").textContent === "Скажи только «" + w + "».")(document.querySelector(".dr-goal span").textContent)`)); await shot("other");
+    await at("pause", 20); ok("третий раз подряд — пауза, что делать и «Дальше»", await js(`D.posts.length === 3 && /нажми «Дальше»/.test(document.querySelector(".dr-line").textContent) && document.querySelector('[data-k="go"]').textContent === "Дальше"`), await js(`document.querySelector(".dr-line").textContent`)); await shot("other_pause");
+    await press("go"); await at("yes", 12); ok("«Дальше» — и подсказка на месте", await js(`!document.querySelector(".dr-line")`));
   await js(`D.next = [{ fail: true }]`); await go("#sounds"); await go("#drill/" + encodeURIComponent("č")); await until(`document.querySelector("dialog[open]")`, 10, "сообщение");
     ok("сервер не ответил — причина и пауза", (await phase()) === "pause" && await js(`/недоступна/.test(document.querySelector("dialog").textContent)`)); await js(`history.back()`); await sleep(300);
     ok("окно закрылось, тренировка на месте", (await phase()) === "pause");
@@ -184,7 +211,7 @@ try {
     await js(`api("api/join", { token: ${JSON.stringify(process.env.LT_JOIN.split("/").at(-1))}, name: "проверка-" + Date.now() % 1e6, password: crypto.randomUUID() })`); await send("Page.reload"); await sleep(1500);
       await until(`document.body?.dataset.ready && ME?.user`, 25, "вход");
   }
-  for (const [n, f] of Object.entries(part === "mic" ? { mic } : { sounds, lesson, trouble, touch, byEar, widths, empty, silent, ...(SHOTS && { themes }) })) if (!parts.length || parts.includes(n)) {
+  for (const [n, f] of Object.entries(part === "mic" ? { mic } : { sounds, lesson, first, trouble, touch, byEar, offline, widths, empty, silent, ...(SHOTS && { themes }) })) if (!parts.length || parts.includes(n)) {
     try { await f(); } catch (e) { ok(n, false, e.message); } }
   ok("ошибок на странице нет", !errs.length, errs.join("\n"));
 } catch (e) { ok("запуск", false, e.message); } finally { try { await send("Browser.close"); } catch {} ch.kill(); process.exit(bad); }

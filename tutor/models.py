@@ -13,7 +13,6 @@ TURNS, HEARD, SAID = 120, 120 * 6, 120 * 115
 
 OR, AZ, EL = "OpenRouter", "Azure", "ElevenLabs"
 NEED = {OR: ["OPENROUTER_API_KEY"], AZ: ["AZURE_SPEECH_KEY", "AZURE_SPEECH_REGION"], EL: ["ELEVENLABS_API_KEY"]}
-WHERE = {OR: "ключ на openrouter.ai → Keys", AZ: "портал Azure → ресурс Speech → Keys and Endpoint", EL: "elevenlabs.io → Developers → API Keys, право Text to Speech"}
 
 
 def m(name, usd, note="", by=OR, **k):
@@ -149,9 +148,9 @@ def page(q: dict) -> dict:
     for stage, ms in STAGES.items():
         z = q.get("models", {}).get(stage, {}); out[stage] = []
         for k, v in ms.items():
-            r = z.get(k, {}); by = speech.route(k, stage); first = v["by"] if isinstance(v["by"], str) else v["by"][0]
+            r = z.get(k, {}); by = speech.route(k, stage); can = (v["by"],) if isinstance(v["by"], str) else v["by"]
             h = r["usdhour"] * HEARD / 3600 if "usdhour" in r else v["usd"] * HEARD if stage == "stt" and not isinstance(v["usd"], tuple) else v["usd"] * SAID if stage == "voice" else r["usd1000"] * TURNS / 1000 if "usd1000" in r else hour(stage, *v["usd"]) if stage in TOKENS else None
-            out[stage].append(dict(id=k, name=v["name"], note=v["note"], by=by or first, need=None if by else f"нужен {' и '.join(NEED[first])}: {WHERE[first]}", hour=h, sec=r.get("sec"), score={c: r[c] for c in NAMES if c in r}, alive=r.get("alive"), aa=aa.get(k), best=BEST.get(stage) == k))
+            out[stage].append(dict(id=k, name=v["name"], note=v["note"], by=by or can[0], need=None if by else f"Нужен ключ {OR if OR in can else can[0]}", hour=h, sec=r.get("sec"), score={c: r[c] for c in NAMES if c in r}, alive=r.get("alive"), aa=aa.get(k), best=BEST.get(stage) == k))
     return dict(stages=out, voices={c: {k: dict(name=v[2], sex=v[3], model=v[0]) for k, v in d.items()} for c, d in VOICES.items()}, hour=dict(turns=TURNS, heard=HEARD, said=SAID), sets=SETS, why=WHY, aa=aa.get("at"))
 
 

@@ -54,7 +54,7 @@ async def me(req):
     if not u:
         return ok(site=True, user=None)
     f = pair(req); w = api.wallet.get() or {}
-    return ok(site=store.SITE, user=dict(name=u["name"], admin=bool(u["admin"])), pair=f"{f['native']}-{f['target']}", folders=[dict(pair=f"{x['native']}-{x['target']}", words=x["words"], said=x["said"]) for x in store.folders(u["id"])],
+    return ok(site=store.SITE, user=dict(id=u["id"], name=u["name"], admin=bool(u["admin"])), pair=f"{f['native']}-{f['target']}", folders=[dict(pair=f"{x['native']}-{x['target']}", words=x["words"], said=x["said"]) for x in store.folders(u["id"])],
               prefs=store.prefs("user", u["id"]), folder=store.prefs("folder", f["id"]), keys={k: "свой" if k in w else "с компьютера" if api.env(k) else "" for k in store.KEYS})
 
 
@@ -333,6 +333,8 @@ async def door(req, handler):
     u = store.who(req.cookies.get(COOKIE)) if store.SITE else store.owner(); req["user"] = u
     if not u and req.path not in OPEN:
         raise web.HTTPUnauthorized(text="Нужно войти")
+    if u and req.query.get("me", str(u["id"])) != str(u["id"]):
+        raise web.HTTPUnauthorized(text="В этом браузере вошёл другой человек — войди снова")
     api.wallet.set(store.wallet(u["id"]) if u else {})
     try:
         return await handler(req)

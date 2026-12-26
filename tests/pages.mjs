@@ -64,6 +64,12 @@ try {
   ok("Журнал беседы: реплики и разбор", await js("$$('dialog .diary article').length > 0"));
   await back();
 
+  ok("Успехи: пока слов меньше десяти, балла нет", await js(`(async()=>{
+    const f=window.fetch; window.fetch=async(u,o)=>{ const r=await f(u,o); return /api\\/stats/.test(String(u)) ? new Response(JSON.stringify({...await r.json(),said:2,known:2})) : r; };
+    try{ closeAll(()=>jump("progress")); await new Promise(r=>setTimeout(r,900)); } finally{ window.fetch=f }
+    const t=$("#progress").innerText; return /Пока мало слов — скажи ещё 8/.test(t) && !$("#progress .columns") && /2\\s+слова вслух/.test(t) && /2\\s+разных слова/.test(t);
+  })()`));
+
   // 3. Ещё и Модели: наборы Дёшево / Средне / Лучшее
   await go("more");
   await until("$$('#more .preset-pill').length === 3", 6, "Ещё");
@@ -101,6 +107,7 @@ try {
   await go("me");
   await until("$$('#me-page .keylist li').length >= 5", 6, "ключи");
   ok("Ключи: честные статусы и кнопки Сменить/Добавить", await js("$$('#me-page .key-state.good').length > 0 && /Сменить/.test($('#me-page .keylist').textContent)"));
+  ok("Ключи: на виду только OpenRouter, остальное свёрнуто", await js("$$('#me-page section > .keylist > li').length === 1 && !$('#me-page details').open && $$('#me-page details .keylist li').length >= 4"));
   await js("document.querySelectorAll('main').forEach(m=>m.hidden=m.id!=='gate'); $('#top').hidden=true; gatePage('');");
   await sleep(150);
   ok("Вход: форма, иллюстрация и кнопка показа пароля", await js("!!$('#gate .gate-art') && !!$('#gate form input[type=password]') && !!$('#gate .password button')"));
@@ -152,6 +159,13 @@ try {
     await theme("light"); await size(390, 844);
     await send("Page.navigate", { url: SITE + "#login" });
     await until("document.body.dataset.ready && $('#gate form')", 15, "экран входа на сайте");
+    const errBeforeJoin = errs.length;
+    await js("location.hash='#join/net-takogo'");
+    await until("/не действует/.test($('#gate h1')?.textContent)", 8, "негодное приглашение");
+    ok("Сайт: негодное приглашение — один ответ и одна кнопка «Войти»", await js("!$('#gate form') && !$('#gate .trouble') && !/Приглашение действует|OpenRouter/.test($('#gate').innerText) && $$('#gate .entry a, #gate .entry button').map(e=>e.textContent.trim()).join() === 'Войти'"));
+    while (errs.length > errBeforeJoin && /api\/invited|status of 40[0-9]/.test(errs.at(-1))) errs.pop();
+    await js("$('#gate .primary').click()");
+    await until("$('#gate form')", 5, "форма входа");
     const errBeforeWrong = errs.length;
     await js(`(()=>{const a=$$('#gate input'); a[0].value=${JSON.stringify(SITE_USER)}; a[1].value='wrong-pass-000'; $('#gate button[type=submit]').click()})()`);
     await until("$('#gate .trouble') && !$('#gate .trouble').hidden", 10, "ошибка неверного пароля");
@@ -171,9 +185,19 @@ try {
     ok("Сайт без ключей: главная кнопка ведёт в #sounds", await js("location.hash === '#sounds'"));
 
     await go("words");
-    ok("Сайт без ключей: «Слова» ведут в тренировку звуков", await js("$('#words a.primary')?.getAttribute('href') === '#sounds' && !!$('#words a[href=\"#me\"]')"));
+    ok("Сайт без ключей: в «Словах» главная кнопка — «Добавить слово»", await js("$('#words .page-top .primary')?.textContent.trim() === 'Добавить слово' && $('#words .key-inline button')?.textContent === 'Добавить ключ'"));
+    await js("$('#words .page-top .primary').click()"); await sleep(250);
+    ok("Сайт без ключей: у нового слова есть поле «Перевод»", await js("!!$('dialog[open] input[aria-label=\"Перевод\"]')"));
+    await back();
+    await js("$('#words .key-inline button').click()"); await sleep(250);
+    ok("Сайт без ключей: «Добавить ключ» сразу открывает окно с шагами", await js("$$('dialog[open] .steps li').length === 3 && $('dialog[open] a.outline')?.href === 'https://openrouter.ai/keys' && $('dialog[open] a.outline').rel === 'noopener'"));
+    await back();
+    await go("inside/stt"); await sleep(400);
+    ok("Сайт без ключей: «Проверь сам» вместо кнопки говорит про ключ", await js("!$('#inside .try .mic') && $$('#inside .key-inline').length === 1 && !$('#inside .need')"));
+    await go("inside/voice"); await sleep(400);
+    ok("Сайт без ключей: чужих ключей и имён вроде AZURE_… не просим", await js("!/_KEY|_REGION|Azure/.test($('#inside').innerText) && $$('#inside .key-inline').length === 1"));
     await go("progress");
-    ok("Сайт без ключей: «Успехи» ведут в тренировку звуков", await js("$('#progress a.primary')?.getAttribute('href') === '#sounds' && !!$('#progress a[href=\"#me\"]')"));
+    ok("Сайт без ключей: «Успехи» ведут в тренировку звуков", await js("$('#progress a.primary')?.getAttribute('href') === '#sounds' && $('#progress .key-inline button')?.textContent === 'Добавить ключ'"));
     await go("me");
     await until("$$('#me-page .keylist li').length >= 5", 8, "ключи на сайте");
     ok("Сайт без ключей: только OpenRouter выделен главной кнопкой", await js("$$('#me-page .keylist button.primary').length === 1"));
