@@ -9,7 +9,7 @@ import numpy as np
 import soundfile as sf
 from aiohttp import web
 
-from tutor import LANGS, NATIVE, api, cards, coach, commands, lexicon, models, scores, store
+from tutor import LANGS, NATIVE, api, cards, coach, commands, lexicon, models, scores, speech, store
 
 R = web.RouteTableDef()
 COOKIE = "lt"
@@ -290,6 +290,7 @@ async def agents(req):
     talk = les.messages("…", p.get("level", "A2"), v[2:], note=" ")[0]["content"]; scene = coach.Lesson(f["target"], f["native"]).messages("…", p.get("level", "A2"), v[2:], "cafe", " ")[0]["content"]
     return ok(talk=dict(model=models.pick("talk", u.get("talk")), prompt=talk, moves=coach.MOVES, round=coach.ROUND, short=coach.SHORT, scene=scene, own=p.get("own", ""), memory=80), guess=dict(model=models.pick("guess", u.get("guess")), prompt=lexicon.ASK.format(t="…", s=lexicon.SAMPLES[f["target"]]), wait=lexicon.WAIT),
               commands=dict(model=commands.MODEL, prompt=commands.ASK.format(t="…"), names=list(commands.KEYS)), cards=dict(model=models.pick("guess", u.get("guess")), prompt=cards.FILL.format(what=coach.SPEAK[f["target"]][3], own=coach.SPEAK[f["native"]][3], t="…", ctx="", art="", tr="…")),
+              second=dict(model=speech.SECOND, prompt=speech.JUDGE.format(l=coach.SPEAK[f["target"]][1], t="…")),
               rules=dict(pick=[dict(name=n, from_=t) for n, t in zip(coach.PICKS, coach.PICK)], open=coach.OPEN[f["target"]], good=coach.GOOD[f["target"]], tips={coach.lang(f["target"]).LETTER.get(k, k): t for k, t in coach.TIPS[f["target"]].items()}))
 
 

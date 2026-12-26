@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 sys.path.insert(0, "lab")
-from tutor import LANGS, api, assess, coach, commands, cs, lexicon, ru  # noqa: E402
+from tutor import LANGS, api, assess, coach, commands, cs, lexicon, ru, speech  # noqa: E402
 
 CS = {"rozhodnutí": "r o z ɦ o d n u c iː", "tři": "t r̝̊ ɪ", "řeka": "r̝ ɛ k a", "hrad": "ɦ r a t", "děkuji": "ɟ ɛ k u j ɪ", "město": "m ɲ ɛ s t o", "politika": "p o l ɪ t ɪ k a",
       "chléb": "x l ɛː p", "kde": "ɡ d ɛ", "policie": "p o l ɪ ts ɪ j ɛ", "většina": "v j ɛ tʃ ɪ n a", "banka": "b a ŋ k a", "dívka": "ɟ iː f k a", "auto": "a u t o"}
@@ -101,6 +101,13 @@ def test_quick_guess_covers_late_and_empty(slow, thought, want):
     async def ask(think):
         await asyncio.sleep(slow if think else 0); return thought if think else "быстрый"
     assert asyncio.run(api.soonest(ask, .1)) == want
+
+
+def test_second_opinion_reads_any_answer():
+    said = lambda t: speech.verdict(dict(choices=[dict(message=dict(content=t))]))
+    assert said('```json\n{"accuracy": 70, "word": "звонит", "heard": "звОнит"}\n```') == dict(word="звонит", heard="звОнит") and said('{"accuracy": 100, "word": null}')["word"] == ""
+    with pytest.raises(ValueError):
+        said("Всё верно!")
 
 
 def test_little_words_are_forgiven():
