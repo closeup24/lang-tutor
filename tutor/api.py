@@ -20,8 +20,14 @@ _lock = threading.Lock()
 meter = contextvars.ContextVar("meter", default=None)       # сколько стоил один запрос страницы: {"usd": …}, общий для всех его задач
 
 
+wallet = contextvars.ContextVar("wallet", default=None)     # ключи того, чей это запрос; на сайте других и не берём
+
+
 def env(name: str) -> str | None:
-    """Ключ из среды или из lang-tutor/.env."""
+    """Ключ этого человека, иначе — из среды или из .env (только на своём компьютере)."""
+    own = wallet.get() or {}
+    if own.get(name) or os.environ.get("LT_SITE") == "1":
+        return own.get(name)
     if os.environ.get(name):
         return os.environ[name]
     f = ROOT / ".env"
@@ -33,7 +39,7 @@ def env(name: str) -> str | None:
 def key() -> str:
     if k := env("OPENROUTER_API_KEY"):
         return k
-    raise RuntimeError("Нет OPENROUTER_API_KEY в lang-tutor/.env")
+    raise RuntimeError("Нет ключа OpenRouter: добавь его в разделе «Ключи»")
 
 
 NETWORK = "network"                                  # вместо ключа: его добавит сама сеть (облачная сессия, Network secrets), заголовок не шлём
@@ -106,11 +112,11 @@ def speak(text: str, model: str, voice: str | None, **kw) -> tuple[bytes, int]:
     return r.content, int(ct.split("rate=")[1].split(";")[0]) if "rate=" in ct else 24000
 
 
-def terms(model: str) -> dict:
-    """Кому OpenRouter может отдать запрос: только обычный тариф, не дороже потолка из models.py, среди таких — кто быстрее."""
+def terms(name: str) -> dict:
+    """Кого и на каких условиях спросить у OpenRouter: обычный тариф, не дороже потолка; поставщик — выбранный («модель@поставщик») или самый быстрый."""
     from . import models
-    v = models.TALK.get(model) or models.GUESS.get(model); cap = v and v.get("cap", v["usd"])
-    return {"service_tier": "default", "provider": {"sort": "latency"} | ({"max_price": {"prompt": round(cap[0] * 1e6, 4), "completion": round(cap[1] * 1e6, 4)}} if cap else {})}
+    model, by = models.split(name); cap = models.cap(name)
+    return {"model": model, "service_tier": "default", "provider": ({"only": [by]} if by else {"sort": "latency"}) | ({"max_price": {"prompt": round(cap[0] * 1e6, 4), "completion": round(cap[1] * 1e6, 4)}} if cap else {})}
 
 
 def chat(model: str, messages: list, **kw) -> dict:

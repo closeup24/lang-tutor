@@ -12,7 +12,18 @@ from . import MODELS, api, lang, models
 
 missed = collections.Counter()                       # сколько раз догадки не было: экзамен по этому видит, что его числам верить нельзя
 WAIT = 2.2                                           # дольше разговор не держим: останется дословный текст
+# фразы для чтения вслух: в них есть все трудные звуки языка
+PHRASES = {"ru": ["Он звонит мне каждый день.", "Мышка бежит домой, а кошка спит.", "Жук сидит на большом жёлтом листе.", "Цапля стоит в холодной воде.", "Моя мать купила новую щётку.", "Город большой, но красивый.", "Включи, пожалуйста, свет в коридоре.",
+                  "Мы забыли договор дома на столе.", "Хлеб и молоко лежат в холодильнике.", "Рыба сегодня очень свежая."],
+           "cs": ["Dobrý den, jak se máte?", "Mám rád černou kávu.", "Bydlím v Praze už dva roky.", "Chtěl bych si koupit jízdenku do Brna.", "Řeka je hluboká a studená.", "Tři sta třicet tři stříbrných stříkaček.",
+                  "Děti jsou venku na hřišti.", "Můj byt je malý, ale chci být doma.", "Prosím vás, kde je nejbližší nádraží?", "Včera jsme byli na dlouhé procházce."],
+           "uk": ["Добрий день, як твої справи?", "Їжак п'є джерельну воду.", "У мене вдома живе рудий кіт.", "Ґудзик загубився під столом.", "Завтра ми поїдемо до Києва.", "Цього року рано випав сніг.", "Щастя — це коли тебе розуміють.", "Мені подобається дзвін дощу.", "Хлопець сміється і грає на гітарі.", "Чи можна мені каву без цукру?"],
+           "en": ["I think the weather is getting better.", "She sells seashells by the seashore.", "Would you like a cup of coffee?", "The third Thursday of this month.", "We live in a very warm village.", "He has worked here for three years.", "This is my brother's old bicycle.", "Can I sit in this seat?", "It was a comfortable hotel near the beach.", "What a beautiful photograph!"],
+           "es": ["Buenos días, ¿cómo estás?", "El perro de mi hermano corre rápido.", "Quiero una taza de café con leche.", "Hace mucho calor en la ciudad.", "¿Dónde está la estación de tren?", "Mañana vamos a la montaña.", "La niña tiene un pájaro rojo.", "Me gusta el jamón con queso.", "Hoy llueve y hace viento.", "Este año viajamos a México."]}
 SAMPLES = {"ru": "«открой тверь» (дверь), «болит шивот» (живот), «идёт сильный дочь» (дождь), «налей мне сог» (сок), «поставь на пор» (пол)",
+           "uk": "«відчини твері» (двері), «болить жевіт» (живіт), «налий мені зоку» (соку), «іде сильний тощ» (дощ), «поклав на стіл голку» (гілку)",
+           "en": "«I sink so» (think), «close the door, it's called» (cold), «I live at seven» (leave), «a glass of vine» (wine), «he is in the bat» (bed)",
+           "es": "«tengo un pero negro» (perro), «quiero una cassa grande» (casa), «hace mucho calo» (calor), «como pan con keso» (queso), «el ano pasado» (año)",
            "cs": "«otevři tveře» (dveře), «mám velký hlat» (hlad), «prší celý ten» (den), «jdu do skoly» (školy), «to je mala ryba» (malá)"}
 ASK = """Реплика ученика после распознавания речи: «{t}»
 Ученик иногда путает один звук, поэтому в записи может стоять похожее по звучанию слово вместо нужного: {s}.
@@ -21,8 +32,15 @@ ASK = """Реплика ученика после распознавания р�
 plain = lambda w: w.lower().replace("ё", "е")
 
 
+class _Forms:
+    """Украинские слова — из словаря ударений: в нём 2,9 млн форм."""
+    def __contains__(self, w): return lang("uk").known(w)
+
+
 @lru_cache
-def words(code: str) -> frozenset:
+def words(code: str):
+    if code == "uk":
+        return _Forms()
     f = MODELS / f"{code}_words.txt"
     return frozenset(f.read_text(encoding="utf8").split()) if f.exists() else frozenset()
 
