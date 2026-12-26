@@ -45,7 +45,7 @@ def words(code: str):
     return frozenset(f.read_text(encoding="utf8").split()) if f.exists() else frozenset()
 
 
-def distance(a: str, b: str) -> int:
+def distance(a, b) -> int:
     d = list(range(len(b) + 1))
     for p in a:
         q = d[:]; d[0] += 1
@@ -54,8 +54,10 @@ def distance(a: str, b: str) -> int:
     return d[-1]
 
 
-def near(a: str, b: str) -> bool:
-    """Отличаются на один-два звука. Безударные «о» и «а» звучат одинаково: «сапока» — это «собака» с одной ошибкой."""
+def near(a: str, b: str, code: str = "") -> bool:
+    """Отличаются на один-два звука. Безударные «о» и «а» звучат одинаково: «сапока» — это «собака» с одной ошибкой. Английское письмо обманчиво («called» и «cold»), там сравниваем и сами звуки."""
+    if code == "en" and distance(*([p.lstrip("ˈ") for _, ps in lang(code).phonemize(w) for p in ps] for w in (a, b))) <= 1:
+        return True
     p, q = (re.sub("э", "е", plain(w).replace("о", "а")) for w in (a, b))
     return distance(p, q) <= (1 if min(len(p), len(q)) < 4 else 2)
 
@@ -77,7 +79,7 @@ def explain(text: str, new: str, code: str) -> tuple[str, list]:
     a, b = ws(text), ws(new)
     if len(a) != len(b):
         return text, [(text, new, False, "слов стало больше или меньше — это уже другая фраза")] if new else []
-    why = lambda x, y: "такого слова нет в словаре" if not has(y) else "слова слишком разные: это не один-два звука" if not near(x, y) else "меняется только окончание — это грамматика, а не звук" if has(x) and ending(x, y) else ""
+    why = lambda x, y: "такого слова нет в словаре" if not has(y) else "слова слишком разные: это не один-два звука" if not near(x, y, code) else "меняется только окончание — это грамматика, а не звук" if has(x) and ending(x, y) else ""
     ch = [(x, y, why(x, y)) for x, y in zip(a, b) if plain(x) != plain(y)]; real = sum(has(x) and not w for x, _, w in ch); out = []
     for x, y, w in ch:
         w = w or ("два настоящих слова сразу не меняем: похоже на правку грамматики" if has(x) and real > 1 else "")

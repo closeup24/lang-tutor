@@ -110,6 +110,11 @@ def test_second_opinion_reads_any_answer():
         said("Всё верно!")
 
 
+def test_english_guess_compares_sounds_not_letters():
+    assert lexicon.accept("Close the door, it's called", "Close the door, it's cold", "en") == "Close the door, it's cold"
+    assert lexicon.accept("Close the door, it's called", "Close the door, it's windy", "en") == "Close the door, it's called"
+
+
 @pytest.mark.parametrize("code, text", [("ru", "Счастье, лёд и ружьё у подъезда"), ("uk", "Їжак ґаздує, дзвін і щастя під дощем"), ("cs", "Příliš žluťoučký kůň úpěl ďábelské ódy"), ("en", "Her number, water after dinner, the usual measure of a little boy"), ("es", "El niño pequeño llegó a Guadalajara con un perro y dos quesos")])
 def test_lawful_variants_are_known_sounds(code, text):
     L = lang(code); known = {*L.PHONES, *L.FOLD, "∅"}; words = [p for _, p in L.phonemize(text)]

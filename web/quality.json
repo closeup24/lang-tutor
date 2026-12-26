@@ -349,10 +349,53 @@
     }
    }
   },
+  "example": {
+   "answer": "Hi, I'm Sarah. I've got no legs, so I'm always sitting. We can talk about food from your country, or about why some bridges wobble.",
+   "first": 3.4,
+   "fix": "",
+   "heard": "Seat down, please.",
+   "issue": null,
+   "ms": {
+    "всё": 4127,
+    "догадка": 1399,
+    "первый звук": 3385,
+    "разбор": 1434,
+    "распознавание": 958,
+    "слух": 776,
+    "собеседник": 3122
+   },
+   "notes": "Привет, я Сара. Ног у меня нет, так что я всегда сижу. Можем поговорить о еде из твоей страны или о том, почему некоторые мосты шатаются.",
+   "say": "Seat down, please.",
+   "sec": 1.6,
+   "sounds": "s ee (see) t d ow (now) n p l ee (see) z",
+   "text": "Seat down, please.",
+   "why": "менять нечего"
+  },
   "stress": {
    "natives": 97.4,
    "pseudo": null,
    "words": 605
+  },
+  "talk": {
+   "caught": 62,
+   "falsered": 1,
+   "kinds": {
+    "a и e": 67,
+    "th": 65,
+    "w и v": 67,
+    "долгий и краткий i": 42,
+    "другой согласный": 75,
+    "звонкость": 58
+   },
+   "n": 76
+  }
+ },
+ "es": {
+  "ear": {
+   "носители": [
+    100.0,
+    100.0
+   ]
   }
  },
  "models": {
@@ -928,6 +971,20 @@
    "natives": 95.4,
    "pseudo": null,
    "words": 1305
+  },
+  "talk": {
+   "caught": 61,
+   "falsered": 21,
+   "kinds": {
+    "аканье": 100,
+    "г": 50,
+    "звонкость": 38,
+    "и и і": 81,
+    "твёрдый и мягкий": 58,
+    "ударение": 0,
+    "шипящие": 75
+   },
+   "n": 70
   }
  }
 }
