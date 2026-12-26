@@ -265,6 +265,47 @@ def test_never_dear(monkeypatch):
     assert isinstance(api.failed("Собеседник", "OpenRouter", 404, "No endpoints found that satisfy the max price for this request"), api.TooDear)
 
 
+def test_work_begins_on_the_pause(base, monkeypatch):
+    """Фраза отдана на паузе — реплика приходит без записи и берёт готовое. Заговорил дальше — начатое брошено, а его цена учтена. Запись потерялась — страница узнаёт и шлёт её целиком."""
+    import numpy as np
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    import server
+    began = []
+    async def hears(wav, stop=None): began.append(stop); await asyncio.sleep(.01); return f"слои {len(wav)}"
+    async def says(http, wav, *a): api.meter.get()["usd"] += .001; return f"текст {len(wav)}"
+    async def body(req): return np.zeros(int(await req.read()), np.float32)
+    for f, k, v in ((server, "layers", hears), (server, "body_wav", body), (server.speech, "transcribe", says)): monkeypatch.setattr(f, k, v)
+    monkeypatch.setitem(server.A, "cs", 1); monkeypatch.setattr(server, "HTTP", None, raising=False); server.EARLY.clear()
+    @web.middleware
+    async def me(req, handler): req["user"] = base.owner(); return await handler(req)
+    async def turn(req): a = await server.phrase(req); return web.json_response([len(a["wav"]), await a["f"], a["text"] and await a["text"], round(a["cost"]["usd"], 6), a["stop"].is_set()])
+    async def go():
+        app = web.Application(middlewares=[me]); app.add_routes([web.post("/early", server.h_early), web.post("/turn", turn)])
+        async with TestClient(TestServer(app)) as c:
+            async def post(u, n): r = await c.post(u + ("&" if "?" in u else "?") + "pair=ru-cs", data=str(n)); return await r.json() if r.status == 200 else r.status
+            await post("/early?id=1&stt=", 100); assert await post("/turn?early=1", "") == [100, "слои 100", "текст 100", .001, False]       # договорил
+            await post("/early?id=2&stt=", 100); await asyncio.sleep(.03); await post("/early?id=3&stt=", 200); assert began[1].is_set() and not began[2].is_set()
+            assert await post("/turn?early=2", "") == 409 and await post("/turn?early=3", "") == [200, "слои 200", "текст 200", .002, False]      # заговорил дальше: пригодилось второе, заплачено за оба
+            await post("/early?id=4", 100); assert await post("/turn", 300) == [300, "слои 300", None, 0, False] and began[-2].is_set() and not server.EARLY      # продолжил до конца записи; без распознавания (тренировка)
+            assert await post("/turn?early=4", "") == 409
+    asyncio.run(go())
+
+
+def test_hearing_can_be_dropped():
+    """Остановка срабатывает между слоями: слабый сервер не дослушивает ненужное."""
+    import threading
+    import numpy as np
+    from tutor import recognizers as R
+    if not (R.FULL.exists() or R.SMALL.exists()): pytest.skip("слух не скачан")
+    x = np.random.default_rng(0).normal(0, .05, 16000).astype(np.float32); stop = threading.Event(); X = R.pxeus(); n = []
+    h = X.m.encoder.encoders[3].register_forward_hook(lambda *a: (n.append(1), stop.set()) and None)
+    try:
+        with pytest.raises(R.Enough): X.layers(x, stop)
+    finally: h.remove()
+    assert n == [1] and X.layers(x).shape[0] == 4
+
+
 def test_seller_failure_in_plain_words():
     assert "кончились деньги" in str(api.failed("Голос", "OpenRouter", 402, "{…}")) and "ключ не подошёл" in str(api.failed("Голос", "Azure", 401, ""))
 

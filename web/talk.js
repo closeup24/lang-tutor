@@ -216,7 +216,7 @@ const replay=(title,playIt)=>{
   const b=h("button",{class:"round","aria-label":title,onclick:()=>busy(b,playIt)},icon("play",20));
   return b;
 };
-async function turn(f32,hello=false){
+async function turn(f32,hello=false,early){
   const id=++T.turn, row={mode:S.mode,r:null,sec:f32?f32.length/16000:0}, bufs=[], log=$("#log");
   const mine=h("div",{},h("strong",{},"Ты")), their=h("div",{},h("strong",{},"Репетитор"));
   const me=h("article","line me",mine), bot=h("article","line reply bot",their);
@@ -238,7 +238,7 @@ async function turn(f32,hello=false){
   const onOff=()=>{netDrop=true; T.abort?.abort()};
   addEventListener("offline",onOff); arm();
   try {
-    const r=await fetch(at("api/turn",q),{method:"POST",body:audio || new Blob([]),signal:T.abort.signal});
+    const r=await give(at("api/turn",q),audio || new Blob([]),early,{signal:T.abort.signal});
     if(!r.ok) throw new Error(await r.text() || `Сервер ответил ${r.status}`);
     const rd=r.body.pipeThrough(new TextDecoderStream()).getReader();
     let buf="";
@@ -425,14 +425,14 @@ async function call(){
   try {
     await T.releasing;
     if(rev!==T.open) return;
-    const v=await vad.MicVAD.new(vadOptions({
+    const v=await vad.MicVAD.new(eager({
       redemptionMs:Math.max(400,S.pause*1000),startOnLoad:true,submitUserSpeechOnPause:false,
       onFrameProcessed:(p,frame)=>{if(live() && !T.speaking) loud(frame ? volume(frame) : p.isSpeech)},
       onSpeechStart:()=>{ignore=!live()},
       onSpeechRealStart:()=>{if(!ignore && live()){interrupt(); hideFix(); state("hear")}},
       onVADMisfire:()=>{if(live() && !T.speaking && !T.abort) rest()},
-      onSpeechEnd:a=>{if(!ignore && live()){interrupt(); hideFix(); turn(a)}}
-    }));
+      onSpeechEnd:(a,early)=>{if(!ignore && live()){interrupt(); hideFix(); turn(a,false,early)}}
+    },()=>!ignore && live() ? {stt:chosen("stt").id} : null));
     if(rev!==T.open) return v.destroy();
     T.vad=v; T.start=Date.now(); drawTalk();
     if($("#log").children.length) {rest(); follow()} else turn(null,true);

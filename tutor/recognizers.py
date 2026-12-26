@@ -4,7 +4,7 @@ import gc
 import json
 import os
 import sys
-from functools import lru_cache
+from functools import lru_cache, partial
 
 import numpy as np
 import torch
@@ -75,6 +75,15 @@ def squeezed(m, file):
     return m
 
 
+def narrow(m, x):
+    """Свёртка внутри каждого канала отдельно. Ответ тот же до бита, но «картинку» в одну строку с каналами в конце процессор считает в шесть раз быстрее."""
+    return nn.functional.conv2d(x[:, :, None], m.weight[:, :, None], m.bias, padding=(0, m.padding[0]), groups=m.groups)[:, :, 0]
+
+
+class Enough(Exception):
+    """Разбор больше не нужен: человек заговорил дальше."""
+
+
 class Pxeus:
     """PhoneticXEUS (CMU, 2026), 70+ языков."""
 
@@ -85,16 +94,29 @@ class Pxeus:
             self.dev = "cpu"; self.m = squeezed(m, SMALL).eval()
         else:
             m.load_state_dict({k.removeprefix("model."): x for k, x in load_file(str(FULL)).items()}, strict=True, assign=True); self.m = m.to(self.dev).eval()
+        if self.dev == "cpu":
+            for x in self.m.modules():
+                if isinstance(x, nn.Conv1d) and x.groups == x.in_channels > 1:
+                    x.forward = partial(narrow, x)
+        self.stop = None
+        for x in self.m.encoder.encoders:
+            x.register_forward_pre_hook(self.check)
         gc.collect()
         if sys.platform == "linux":
             ctypes.CDLL(None).malloc_trim(0)               # освобождённое надо явно вернуть системе
         v = json.load(open(MODELS / "pxeus_gpu/ipa_vocab.json", encoding="utf8"))
         self.vocab = [k for k, _ in sorted(v.items(), key=lambda x: x[1])]
 
+    def check(self, *_):
+        """Перед каждым слоем: не пора ли бросить. На слабом сервере слой — десятая доля секунды, вся фраза — секунды."""
+        if self.stop and self.stop.is_set():
+            raise Enough
+
     def front(self, x):
         """Первые слои: звук → кадры по 20 мс. Каждый кадр видит только свои 25 мс, поэтому считаем кусками по 3 с: ответ тот же, а памяти на длинную запись не нужно втрое больше."""
         f, n = self.m.frontend, (x.shape[1] - 400) // HOP + 1; out = []
         for a in range(0, n, 160):
+            self.check()
             y = x[:, None, a * HOP:(min(a + 160, n) - 1) * HOP + 400]
             for q in f.layers:
                 y, _ = q(y, None)
@@ -102,9 +124,9 @@ class Pxeus:
         return torch.cat(out, 1)
 
     @torch.inference_mode()
-    def layers(self, wav) -> torch.Tensor:
+    def layers(self, wav, stop=None) -> torch.Tensor:
         """Слои 4, 8, 12 и последний: [слой, кадр, 1024]. Без последних семи (опыт 26.12.2026) нейроголоса разбираются так же, а живые люди — вдвое хуже. Запись длиннее 24 с считаем окнами с запасом в секунду по краям: память и время растут с квадратом длины окна."""
-        x = torch.from_numpy(np.asarray(wav, np.float32))[None].to(self.dev)
+        self.stop = stop; x = torch.from_numpy(np.asarray(wav, np.float32))[None].to(self.dev)
         if x.shape[1] < 400:
             x = nn.functional.pad(x, (0, 400 - x.shape[1]))
         with torch.autocast(self.dev, dtype=torch.float16, enabled=self.dev == "cuda"):

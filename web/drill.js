@@ -176,15 +176,15 @@ function beep(...tones) {     // тихие сигналы: [частота, н�
 
 /* ---------- микрофон ---------- */
 const openMic = d => d.mic ??= (async () => {
-  d.vad = await vad.MicVAD.new(vadOptions({ startOnLoad: false, redemptionMs: 850, submitUserSpeechOnPause: false, getStream: async () => d.stream = await micStream(), pauseStream: async () => {},
+  d.vad = await vad.MicVAD.new(eager({ startOnLoad: false, redemptionMs: 850, submitUserSpeechOnPause: false, getStream: async () => d.stream = await micStream(), pauseStream: async () => {},
     resumeStream: async s => s,
     onFrameProcessed: (p, f) => { if (d.heard && f) d.field.style.setProperty("--lvl", Math.min(1, Math.sqrt(f.reduce((a, x) => a + x * x, 0) / f.length) * 9).toFixed(2)); },
-    onSpeechStart: () => d.heard && limit(d, 12), onVADMisfire: () => d.heard && limit(d, 8), onSpeechEnd: a => d.heard?.(wav(a)) }));
+    onSpeechStart: () => d.heard && limit(d, 12), onVADMisfire: () => d.heard && limit(d, 8), onSpeechEnd: (a, early) => d.heard?.(Object.assign(wav(a), { early })) }, () => d.heard ? {} : null));
   await d.vad.start(); if (!d.heard) await d.vad.pause();
 })();
 const limit = (d, s) => { clearTimeout(d.timer); d.timer = setTimeout(() => d.heard?.(null), s * 1000); }, sw = (d, on) => d.q = d.q.then(() => dr === d && (on ? d.vad.start() : d.vad.pause())).catch(() => {});
 // одна фраза; тишина — null
-const phrase = d => new Promise(ok => { d.heard = a => { clearTimeout(d.timer); d.heard = null; d.field.style.setProperty("--lvl", 0); sw(d, false); ok(a); }; limit(d, 8); sw(d, true); });
+const phrase = d => new Promise(ok => { d.heard = a => { clearTimeout(d.timer); d.heard = null; d.field.style.setProperty("--lvl", 0); sw(d, false); ok(a); }; limit(d, 8); d.vad.setOptions({ redemptionMs: step(d).kind === "phrase" ? 850 : 600 }); sw(d, true); });     // в слове пауз не бывает — ждём меньше
 
 /* ---------- круг тренировки ---------- */
 const circle = d => { quit(d); const t = d.t; return async p => { const x = await p; if (dr !== d || d.t !== t) throw STOP; return x; }; };     // ждём шаг; за это время ушли или нажали другое — круг кончен

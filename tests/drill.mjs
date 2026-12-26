@@ -30,7 +30,7 @@ const shot = async n => { if (!SHOTS) return; mkdirSync(SHOTS, { recursive: true
   writeFileSync(join(SHOTS, n + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64")); };
 
 // Подмена сервера: D.next — очередь ответов на попытки; микрофон (кроме части mic) «говорит» сам, если D.talk
-const stub = `(() => { const D = window.D = { posts: [], ear: [], said: [], next: [], talk: true, mic: 0, open: 0 }, real = window.fetch,
+const stub = `(() => { const D = window.D = { posts: [], early: {}, ear: [], said: [], next: [], talk: true, mic: 0, open: 0 }, real = window.fetch,
   J = (x, s = 200) => new Response(JSON.stringify(x), { status: s, headers: { "Content-Type": "application/json" } });
   const L = [["č","č","čaj","чай",41,"твёрже русского «ч»"],["ř","ř","řeka","река",33,"«р» и «ж» сразу"],["ou","ou","mouka","мука",55,"«оу» одним звуком"],
     ["h","h","hora","гора",62,"звонкий выдох из горла"],["ť","ť","ťava","верблюд",70,"между «ть» и «кь»"],["ě","ě","město","город",74,"«е» с мягкостью перед ней"],
@@ -50,8 +50,9 @@ const stub = `(() => { const D = window.D = { posts: [], ear: [], said: [], next
     if (p.endsWith("/ear")) { D.ear.push(JSON.parse(o.body)); return J({}); }
     if (D.silent && (p.includes("/api/sample") || p.endsWith("/api/say"))) { D.said.push("нет: " + p); return new Response("нет образца", { status: 404 }); }
     if (p.includes("/api/sample") || p.includes("/api/voice/") || p.endsWith("/api/say")) { D.said.push([q.get("text") || p, q.get("v"), q.get("slow")].join("|")); return new Response(tone(D.long || .25)); }
+    if (p.endsWith("/api/early")) { D.early[q.get("id")] = o.body.size; return J({}); }
     const m = p.match(/api\\/drill\\/(.+)$/); if (!m) return real(u, o);
-    if (o.method === "POST") { D.posts.push({ text: q.get("text"), size: o.body.size }); await new Promise(r => setTimeout(r, 150)); const r = D.next.shift() || { level: 88, got: true };
+    if (o.method === "POST") { D.posts.push({ text: q.get("text"), size: o.body?.size ?? D.early[q.get("early")], early: q.get("early") }); await new Promise(r => setTimeout(r, 150)); const r = D.next.shift() || { level: 88, got: true };
       if (r.fail) return new Response("Оценка сейчас недоступна", { status: 503 });
       return J({ heard: r.got ? "" : "ts", letter: r.got ? "" : "ц", mouth: r.got ? "" : "alveolar", tip: r.got ? "" : "Ещё слышно «ц». Сдвинь язык чуть назад и округли губы.", good: "Остальные звуки верные",
         from: .05, to: .2, others: r.got ? [{ letter: "ou", text: "нужно ou, прозвучало u", bad: 55 }] : [], turn: 813, unsure: false, ...r }); }
@@ -65,7 +66,7 @@ const stub = `(() => { const D = window.D = { posts: [], ear: [], said: [], next
     () => { vad.MicVAD.new = async o => { let on = false, tm; await o.getStream(); D.open++;
     return { start: async () => { on = true; clearTimeout(tm); if (D.talk) tm = setTimeout(() => { if (!on) return; o.onSpeechStart();
     for (let i = 0; i < 6; i++) o.onFrameProcessed({ isSpeech: 1 }, new Float32Array(512).fill(.05)); tm = setTimeout(() => on && o.onSpeechEnd(new Float32Array(9600).fill(.02)), 250); }, 200); },
-    pause: async () => { on = false; }, destroy: async () => { D.open--; on = false; } }; }; });`}
+    setOptions() {}, pause: async () => { on = false; }, destroy: async () => { D.open--; on = false; } }; }; });`}
 })();`;
 
 async function sounds() {
@@ -167,7 +168,8 @@ async function mic() {     // настоящий поиск речи: образ
     const t = `${await phase()}: ${await title()}`; if (t !== was) log.push(was = t); await sleep(100); }
   if (REAL) console.log("  " + log.join(" → ")); ok("дошли до двух попыток", await js(`LT_TRY >= 3`)); await shot("mic");
   ok("две фразы пойманы, микрофон открыт один раз", await js(`D.mic === 1`),
-    REAL ? await js(`document.querySelector(".dr-steps").textContent`) : await js(`D.posts.map(p => p.text + " " + Math.round(p.size / 32000 * 10) / 10 + " с").join(", ")`)); await go("#sounds"); await sleep(500);
+    REAL ? await js(`document.querySelector(".dr-steps").textContent`) : await js(`D.posts.map(p => p.text + " " + Math.round(p.size / 32000 * 10) / 10 + " с").join(", ")`));
+  if (!REAL) ok("фраза уходит на паузе, попытка — уже без записи", await js(`D.posts.length > 1 && D.posts.every(p => p.early && p.size > 16000)`)); await go("#sounds"); await sleep(500);
     ok("ушли — дорожка закрыта", await js(`D.stream.getTracks().every(t => t.readyState === "ended")`));
 }
 try {

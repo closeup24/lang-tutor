@@ -35,7 +35,7 @@ const at=(url,q={})=>{
 async function api(url, body, method) {
   const raw=body instanceof Blob;
   const init=body===undefined && !method ? {} : {method:method || "POST",body:raw ? body : body===undefined ? undefined : JSON.stringify(body)};
-  const r=await fetch(at(url),init).catch(e=>{throw e.name==="AbortError" ? e : new Error("Нет связи с сервером")});
+  const r=await (raw ? give(url,body,body.early,init) : fetch(at(url),init)).catch(e=>{throw e.name==="AbortError" ? e : new Error("Нет связи с сервером")});
   if (r.status === 401 && ME?.user) { ME = { site: true, user: null }; route(); }
   if (!r.ok) throw new Error(await r.text() || `Сервер ответил ${r.status}`); return r.json();
 }
@@ -172,6 +172,29 @@ const sampleOf=async(text,o)=>{ const r=await fetch(sampleUrl(text,o)).catch(()=
 const VENDOR = new URL("vendor/", document.baseURI).href;
 const vadOptions = extra => ({ model: "v6", baseAssetPath: VENDOR, onnxWASMBasePath: VENDOR, preSpeechPadMs: 300, minSpeechMs: 250,
   positiveSpeechThreshold: .5, negativeSpeechThreshold: .35, submitUserSpeechOnPause: true, getStream: micStream, ...extra });
+// Треть секунды тишины — скорее всего, фраза закончена: отдаём её серверу сразу, а сами ждём, не продолжишь ли. Ответ приходит на полсекунды раньше.
+// Продолжишь — сервер начатое бросит. q() — что ещё ему сказать; null — сейчас не надо. Числа — кадры по 32 мс, как в vadOptions
+function eager(o, q) {
+  let buf=[], loud=0, quiet=0, sent=null;
+  const take=()=>{ const x=sent; buf=[]; loud=quiet=0; sent=null; return x; };
+  const send=extra=>{ const id=crypto.randomUUID(), all=new Float32Array(buf.length*buf[0].length); buf.forEach((f,i)=>all.set(f,i*f.length));
+    return {id,ok:fetch(at("api/early",{id,...extra}),{method:"POST",body:wav(all)}).then(async r=>(await r.text(),r.ok)).catch(()=>false)}; };
+  return vadOptions({...o,
+    onFrameProcessed:(p,f)=>{
+      o.onFrameProcessed?.(p,f); if(!f) return;
+      buf.push(f);
+      if(p.isSpeech>=.5){loud++; quiet=0; sent=null}
+      else if(!loud){if(buf.length>9) buf.shift()}
+      else if(p.isSpeech<.35 && ++quiet===10 && loud>=7){const extra=q(); if(extra) sent=send(extra)}
+    },
+    onVADMisfire:()=>{take(); o.onVADMisfire?.()}, onSpeechEnd:a=>{const x=take(); o.onSpeechEnd(a,x)},
+    ...(o.pauseStream && {pauseStream:async s=>{take(); return o.pauseStream(s)}})});
+}
+// реплика: отданную раньше называем по номеру, иначе — и если сервер её потерял — шлём запись
+async function give(url, audio, x, init={}) {
+  const early=x && await Promise.race([x.ok,new Promise(r=>setTimeout(r,4000))]), post=(q,body)=>fetch(at(url,q),{...init,method:"POST",body});
+  const r=early && await post({early:x.id}); return r && r.status!==409 ? r : post({},audio);
+}
 // встроенный браузер может не ответить на запрос микрофона вовсе — тогда не молчим
 const micStream = async () => {
   if(!navigator.mediaDevices) throw new Error("Permission: нет HTTPS");
