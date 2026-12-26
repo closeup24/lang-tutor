@@ -472,7 +472,8 @@ def text(f: dict, talk: str) -> str:
             out += [f"- {'ошибка' if i['red'] else 'возможно'} (серьёзность {i.get('bad', '?')}): {i['word']} — {i['text']}" for i in t.get("issues", [])]
         if t.get("set"):
             out.append(f"- просьба выполнена: {t['set']}")
-        out.append(f"**Репетитор** ({t['models']['talk'].split('/')[-1]}): " + (f"[{t['said'][:t['fix']].strip()}] " if t.get("fix") else "") + t["said"][t.get("fix", 0):].strip())
+        said, a, n = t["said"], t.get("after", 0), t.get("fix", 0)      # поправка — в скобках
+        out.append(f"**Репетитор** ({t['models']['talk'].split('/')[-1]}): " + (said[:a] + f"[{said[a:a + n].strip()}] " if n else "") + said[a + n if n else 0:].strip())
         out += [f"- !! {m['mark']}" + (f": {m['word']}" if m.get("word") else "") for m in t["marks"]]
         out += [f"- {', '.join(f'{k} {v / 1000:.1f} с' for k, v in t['ms'].items())}; ${t.get('usd', 0):.4f}", ""]
     return "\n".join(out)

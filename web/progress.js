@@ -176,7 +176,7 @@ async function diary(t) {
           x.text !== x.heard && h("p", "raw", `Дословно: «${x.heard}»`),
           h("div", "end", x.wav && playBtn(src(x), "", "round", "Послушать себя"), x.result?.score != null && h("span", "dim", `точность ${x.result.score}`), btn("пропустил ошибку"), btn("зря"))),
         x.said && h("article", "bot",
-          h("p", { class: "text", lang: x.lang }, x.fix ? h("strong", {}, x.said.slice(0, x.fix)) : "", x.said.slice(x.fix || 0)),
+          h("p", { class: "text", lang: x.lang }, x.said.slice(0, x.after || 0), x.fix ? h("strong", {}, x.said.slice(x.after || 0, (x.after || 0) + x.fix)) : "", x.said.slice((x.after || 0) + (x.fix || 0))),
           x.notes && h("p", "tr", x.notes),
           h("div", "end", h("button", { class: "link", onclick: () => turnSheet(x) }, `${num((x.ms["первый звук"] || 0) / 1000, 1)} с · ${usd(x.usd || 0)}`), btn("не то")))
       ];

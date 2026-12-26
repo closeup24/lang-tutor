@@ -7,9 +7,16 @@
 #   release.sh status          что запущено, память и место
 set -euo pipefail
 ROOT=${LT_ROOT:-/srv/lang-tutor}; export LT_DOMAIN=${LT_DOMAIN:-tutor.ouroboros.day} LT_DATA=$ROOT/data LT_MODELS=$ROOT/models
-REPO=${LT_REPO:-https://github.com/closeup24/lang-tutor.git}; BRANCH=${LT_BRANCH:-main}; SRC=$ROOT/src; OWNER=10012
+REPO=${LT_REPO:-https://github.com/closeup24/lang-tutor.git}; BRANCH=${LT_BRANCH:-main}; SRC=$ROOT/src; OWNER=10012; S=/etc/caddy-sites
 dc() { docker compose -f "$SRC/hosting/compose.yaml" "$@"; }
 health() { docker exec lang-tutor python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8791/healthz').read().decode())"; }
+sites() {   # что отвечают соседние сайты прямо сейчас
+  for h in "${LT_DOMAIN#*.}" $(grep -hoE "^[a-z0-9-]+\.${LT_DOMAIN#*.}" $S/*.caddy | grep -vx "$LT_DOMAIN" | sort -u); do echo "$h $(curl -s -o /dev/null -m 10 -w '%{http_code}' --resolve "$h:443:127.0.0.1" "https://$h/")"; done
+}
+same() {    # соседи трижды подряд ответили так же, как до наших изменений (WAS)
+  local n=0; for _ in $(seq 25); do if [ "$(sites)" = "$WAS" ]; then n=$((n + 1)); [ $n -lt 3 ] || return 0; else n=0; fi; sleep 1; done
+  diff <(echo "$WAS") <(sites) >&2 || true; return 1
+}
 case ${1:-release} in
 invite) docker exec lang-tutor python -m tutor.store invite admin; exit ;;
 status) docker ps -f name='^lang-tutor$' --format '{{.Image}}  {{.Status}}'; health; docker stats --no-stream --format 'память {{.MemUsage}}, процессор {{.CPUPerc}}' lang-tutor; free -m | sed -n 2p; du -sh "$ROOT"/* | sort -h; df -h / | tail -1; exit ;;
@@ -21,7 +28,7 @@ backup)
   for x in voice pictures; do [ ! -d "$ROOT/data/$x" ] || cp -al "$ROOT/data/$x" "$D/$x"; done
   ls -1d "$ROOT"/backup/2* | head -n -14 | xargs -r rm -rf; echo "Копия: $D. Ключ шифрования $ROOT/data/secret.key в неё не входит: храни его отдельно"; exit ;;
 caddy)
-  NEW=${2:?файл с адресом сайта}; S=/etc/caddy-sites; TO=$S/tutor.caddy; C=$S/.candidate
+  NEW=${2:?файл с адресом сайта}; TO=$S/tutor.caddy; C=$S/.candidate
   if cmp -s "$NEW" "$TO"; then echo "Caddy: адрес уже такой"; exit; fi
   P=$(docker ps -q --filter volume=$S); [ "$(wc -w <<<"$P")" = 1 ] || { echo "Не найден один общий Caddy: он подключает папку $S" >&2; exit 1; }
   IN=$(docker inspect -f '{{range .Mounts}}{{if eq .Source "'$S'"}}{{.Destination}}{{end}}{{end}}' "$P"); trap 'rm -rf "$C"' EXIT
@@ -30,16 +37,13 @@ caddy)
     docker exec "$P" cat /etc/caddy/Caddyfile | sed "s#import $IN/\*\.caddy#import $IN/.candidate/*.caddy#" >"$C/Caddyfile"
     grep -q "import $IN/.candidate/" "$C/Caddyfile" && docker exec "$P" caddy validate --config "$IN/.candidate/Caddyfile" --adapter caddyfile 2>&1
   }
-  sites() {   # что отвечают соседи прямо сейчас
-    for h in "${LT_DOMAIN#*.}" $(grep -hoE "^[a-z0-9-]+\.${LT_DOMAIN#*.}" $S/*.caddy | grep -vx "$LT_DOMAIN" | sort -u); do echo "$h $(curl -s -o /dev/null -m 10 -w '%{http_code}' --resolve "$h:443:127.0.0.1" "https://$h/")"; done
-  }
   check "" >/dev/null || { echo "Нынешний набор Caddy не проходит проверку — не трогаю" >&2; exit 1; }
   BAD=$(mktemp); printf 'x.invalid {\n\tnot_a_directive\n}\n' >"$BAD"; if check "$BAD" >/dev/null; then echo "Проверка пропустила заведомо битый файл — ей нельзя верить" >&2; exit 1; fi; rm -f "$BAD"
   check "$NEW" >"$ROOT/caddy.log" || { tail -3 "$ROOT/caddy.log" >&2; echo "Новый адрес не прошёл проверку — Caddy не тронут" >&2; exit 1; }
   rm -rf "$C"; WAS=$(sites); [ ! -f "$TO" ] || cp -p "$TO" "$ROOT/tutor.caddy.prev"; install -m 0644 "$NEW" "$TO"
-  back() { docker restart "$P" >/dev/null; for _ in $(seq 20); do sleep 2; [ "$(sites)" != "$WAS" ] || return 0; done; return 1; }
+  back() { docker restart "$P" >/dev/null; sleep 2; same; }
   if back; then echo "Caddy: https://$LT_DOMAIN подключён, соседние сайты отвечают как прежде"; exit; fi
-  echo "Соседи отвечают не как прежде, возвращаю старый набор" >&2; diff <(echo "$WAS") <(sites) >&2 || true; if [ -f "$ROOT/tutor.caddy.prev" ]; then cp -p "$ROOT/tutor.caddy.prev" "$TO"; else rm -f "$TO"; fi; back || true; exit 1 ;;
+  echo "Соседи отвечают не как прежде, возвращаю старый набор" >&2; if [ -f "$ROOT/tutor.caddy.prev" ]; then cp -p "$ROOT/tutor.caddy.prev" "$TO"; else rm -f "$TO"; fi; back || true; exit 1 ;;
 release) ;;
 *) sed -n 2,8p "$0"; exit 2 ;;
 esac
@@ -54,12 +58,15 @@ export COMMIT; COMMIT=$(git -C "$SRC" rev-parse HEAD); NEW=${COMMIT:0:12}
 echo "Собираю ${COMMIT:0:7}"; TAG=$NEW dc build -q >/dev/null
 docker network inspect caddy-sites >/dev/null 2>&1 || docker network create caddy-sites >/dev/null
 echo "Модели: первый раз 0,7 ГБ"; docker run --rm --memory 400m -v "$ROOT/models:/app/models" --tmpfs /app/out -u 0 "lang-tutor:$NEW" python tools/fetch.py --models
+# все слова упражнений на пяти языках читаются в таком же запертом контейнере: чего ему не хватает, видно до замены сайта
+TAG=$NEW dc run --rm -T --no-deps lang-tutor python -W ignore -m tutor.drills | grep -v "^   всё"
 [ -z "$OLD" ] || bash "$0" backup
-up() { TAG=$1 dc up -d --no-build --wait --wait-timeout 240; }
-if up "$NEW"; then
+up() { TAG=$1 dc up -d --no-build --remove-orphans --wait --wait-timeout 240; }
+WAS=$(sites)
+if up "$NEW" && same; then
   health; docker images lang-tutor --format '{{.CreatedAt}}\t{{.Repository}}:{{.Tag}}' | sort -r | tail -n +3 | cut -f2 | xargs -r docker rmi >/dev/null || true
   # копия базы и записей — раз в сутки
   printf '%s\n' '17 3 * * * root bash /srv/lang-tutor/release.sh backup >/srv/lang-tutor/backup.log 2>&1' >/etc/cron.d/lang-tutor; chmod 644 /etc/cron.d/lang-tutor; echo "Готово: https://$LT_DOMAIN"
 else
-  docker logs --tail 30 lang-tutor || true; [ -z "$OLD" ] || { echo "Не ожил, возвращаю $OLD"; up "${OLD#*:}"; }; exit 1
+  docker logs --tail 30 lang-tutor || true; if [ -n "$OLD" ]; then echo "Не ожил или помешал соседям, возвращаю $OLD" >&2; up "${OLD#*:}"; else echo "Не ожил или помешал соседям, убираю" >&2; dc down; fi; exit 1
 fi

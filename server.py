@@ -60,10 +60,15 @@ async def analyse(wav, text, code, f=None, folder=None, aim=None):
     for i in r["issues"]:
         if k := drills.of(code, i):
             i["drill"] = k
-    LAST[r["id"]] = dict(wav=wav, r=r, who=folder and folder["user"])
-    for k in list(LAST)[:-200]:
-        del LAST[k]
+    remember(r["id"], wav, r, folder and folder["user"])
     return r
+
+
+def remember(k, wav, r, who):
+    """Последние записи держим в памяти — переслушать и разобрать ещё раз: не больше двухсот и не больше десяти минут звука."""
+    LAST[k] = dict(wav=wav, r=r, who=who)
+    while len(LAST) > 200 or len(LAST) > 1 and sum(len(x["wav"]) for x in LAST.values()) > 600 * audio.SR:
+        del LAST[next(iter(LAST))]
 
 
 LONGEST = 60                                          # секунд в одной записи
@@ -84,7 +89,7 @@ async def body_wav(req) -> np.ndarray:
         x = np.frombuffer(o, np.int16).astype(np.float32) / 32768
     if len(x) > LONGEST * 16000:
         raise web.HTTPBadRequest(text="Слишком длинно: за один раз — до минуты")
-    return x
+    return audio.trim(x)
 
 
 async def h_assess(req):
@@ -228,7 +233,7 @@ async def h_turn(req):
         if mj:
             mj.cancel()
         mind = asyncio.Queue(); mj = job(think(les.messages(text, lv, me[2:], now["scene"] if now["mode"] == "scene" else None, note), mind))
-    mind = mj = slot = None; new = {}; seen = {}; heard = text = fix = tail = ""; said = []
+    mind = mj = slot = None; new = {}; seen = {}; heard = text = fix = tail = ""; said = []; after = 0      # after — сколько знаков речи звучит до поправки
 
     def aloud():
         return " ".join(s.strip() for s in said if s.strip())
@@ -237,7 +242,7 @@ async def h_turn(req):
         """Журнал: всё об этой реплике вместе с записью голоса."""
         if q.get("log", "1") != "1":
             return {}
-        les.talk, n, k = await run(store.add, fo, les.talk, dict(lang=code, mode=now["mode"], pick=now["pick"], rate=now["rate"], level=lv, heard=heard, text=text, issues=seen.get("issues", []), result=seen, set=new, said=aloud(), fix=len(fix), notes=tail,
+        les.talk, n, k = await run(store.add, fo, les.talk, dict(lang=code, mode=now["mode"], pick=now["pick"], rate=now["rate"], level=lv, heard=heard, text=text, issues=seen.get("issues", []), result=seen, set=new, said=aloud(), fix=len(fix), after=after, notes=tail,
                                 models=dict(stt=models.pick("stt", q.get("stt")), guess=models.pick("guess", q.get("guess")), talk=model, voice=me[0]), ms=tm, usd=round(cost["usd"], 6)), wav, q.get("sid", "x"))
         if seen.get("words"):
             await run(store.learn, fo, drills.levels(code, seen))
@@ -281,24 +286,43 @@ async def h_turn(req):
                         await send(t="error", text="Разбор не вышел. " + api.plain(e)); return "", False
                     mark("разбор"); seen.update(r); await send(t="assess", data=r)
                     return les.judge(r, r["issues"], now["mode"], now["pick"])
-                if now["mode"] in ("fix", "drill"):
-                    fix, stop = await judge()
-                else:                                                  # поправок вслух не будет — ответ разбора не ждёт
-                    late = job(judge())
-        les.remember(text, ""); slot = les.hist[-1]    # запоминаем по ходу: перебить могут в любой миг
-        for s in CUT.split(fix):
-            say(s); said.append(s)
+                late = job(judge())
+        les.remember(text, ""); slot = les.hist[-1]; head = None      # запоминаем по ходу: перебить могут в любой миг
+
+        def speak(s):
+            say(s); said.append(s); slot["content"] = aloud().replace("\u0301", "")
+
+        async def correct():
+            """Поправка — на своё место в речи."""
+            nonlocal fix, stop, late, after
+            v, late = late, None; fix, stop = await v; after = len(aloud()) + bool(aloud())
+            for s in CUT.split(fix):
+                speak(s)
+        for s in CUT.split(fix):                       # просьба выполнена — подтверждаем
+            speak(s)
+        if late and now["mode"] == "drill":            # повторять или идти дальше, без разбора не решить
+            await correct()
+        elif late and now["mode"] == "fix":            # разбор успел к первой фразе собеседника — поправка звучит первой
+            head = job(mind.get()); await asyncio.wait({late, head}, return_when=asyncio.FIRST_COMPLETED)
+            if not late.done():
+                await asyncio.wait({late}, timeout=.3)
+            if late.done():
+                await correct()
         while not stop:
-            x = await mind.get()
+            x = await (head or mind.get()); head = None
             if les.turn != turn:
                 raise ConnectionResetError
             if isinstance(x, Exception):
                 raise x
             if isinstance(x, tuple):
                 tail = x[0]; break
-            say(x); said.append(x); slot["content"] = aloud().replace("\u0301", "")
+            if late and now["mode"] == "fix" and (late.done() or len(aloud()) > 30 or x.rstrip().endswith("?")):      # не успел (сервер без видеокарты) — сначала отклик на смысл, потом поправка, вопрос последним
+                await correct()
+            speak(x)
+        if late and now["mode"] == "fix":
+            await correct()
         slot["content"] = aloud().replace("\u0301", "") or "…"
-        await send(t="say", text=aloud(), fix=len(fix)); await send(t="notes", text=tail)
+        await send(t="say", text=aloud(), fix=len(fix), after=after); await send(t="notes", text=tail)
         lines.put_nowait(None); await pl
         if late:
             await late
@@ -365,7 +389,7 @@ async def h_try(req):
 
 async def h_keep(req):
     """Запись для «Проверь сам»: одна на все модели распознавания."""
-    k = uuid.uuid4().hex[:10]; LAST[k] = dict(wav=await body_wav(req), r={}, who=req["user"]["id"]); return web.json_response(dict(id=k))
+    k = uuid.uuid4().hex[:10]; remember(k, await body_wav(req), {}, req["user"]["id"]); return web.json_response(dict(id=k))
 
 
 async def h_rating(req):

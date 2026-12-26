@@ -234,5 +234,7 @@ def check(code: str) -> list[str]:
 
 
 if __name__ == "__main__":
+    wrong = 0
     for c in LANGS:
-        b = check(c); print(c, f"звуков {len(book(c))}, шагов {sum(len(s['steps']) for s in book(c).values())}, пар {sum(len(s['ear']) for s in book(c).values())}", *(b or ["всё сходится"]), sep="\n   ")
+        b = check(c); wrong += len(b); print(c, f"звуков {len(book(c))}, шагов {sum(len(s['steps']) for s in book(c).values())}, пар {sum(len(s['ear']) for s in book(c).values())}", *(b or ["всё сходится"]), sep="\n   ")
+    raise SystemExit(wrong > 0)

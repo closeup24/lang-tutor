@@ -4,6 +4,7 @@
 Краткий и долгий гласный — одна модель, чтобы раскладка не подсказывала ответ о долготе.
 """
 import pickle
+from collections import deque
 
 import numpy as np
 
@@ -54,21 +55,22 @@ class GMM:
 def viterbi(em: np.ndarray, optional: np.ndarray, mind: int = 2):
     """em [кадр × состояние] → границы. optional — паузы, их можно пропустить. Каждый звук не короче mind кадров."""
     T, S = em.shape
-    c = np.vstack([np.zeros(S), np.cumsum(em, 0)]); gone = np.full(S, -np.inf); hop = np.r_[False, False, optional[1:-1]][:S]; J = np.arange(S)      # hop: перед звуком стоит пауза, её можно перескочить
-    # состояние раздваиваем: «вход» длиной mind кадров и «продолжение» — так держим минимум длины
-    D = np.full((T + 1, S), -np.inf); st = np.zeros((T + 1, S), int); src = np.full((T + 1, S), -1)
+    gone = np.full(S, -np.inf); hop = np.r_[False, False, optional[1:-1]][:S]; J = np.arange(S)      # hop: перед звуком стоит пауза, её можно перескочить
+    # состояние раздваиваем: «вход» длиной mind кадров и «продолжение» — так держим минимум длины.
+    # D — счёт за последние mind кадров: вся таблица на минуту речи заняла бы сотню мегабайт
+    D = deque([gone] * mind, mind); st = np.zeros((T + 1, S), np.int32); src = np.full((T + 1, S), -1, np.int16)
     for t in range(mind, T + 1):
         t0 = t - mind
         if t0 == 0:
             ent = gone.copy(); fr = np.full(S, -1); ent[0] = 0
             if S > 1 and optional[0]: ent[1] = 0
         else:
-            a = np.r_[-np.inf, D[t0, :-1]]; b = np.where(hop, np.r_[-np.inf, -np.inf, D[t0, :-2]][:S], -np.inf); two = b > a
+            a = np.r_[-np.inf, D[0][:-1]]; b = np.where(hop, np.r_[-np.inf, -np.inf, D[0][:-2]][:S], -np.inf); two = b > a
             ent = np.where(two, b, a); fr = np.where(np.isfinite(ent), J - 1 - two, -1)
-        new = ent + c[t] - c[t0]; stay = D[t - 1] + em[t - 1]
+        new = ent + em[t0:t].sum(0); stay = D[-1] + em[t - 1]
         k = new > stay
-        D[t] = np.where(k, new, stay); st[t] = np.where(k, t0, st[t - 1]); src[t] = np.where(k, fr, src[t - 1])
-    j = S - 1 if not optional[-1] or D[T, S - 1] >= D[T, S - 2] else S - 2
+        D.append(np.where(k, new, stay)); st[t] = np.where(k, t0, st[t - 1]); src[t] = np.where(k, fr, src[t - 1])
+    j = S - 1 if not optional[-1] or D[-1][S - 1] >= D[-1][S - 2] else S - 2
     out, t = [None] * S, T
     while j >= 0 and t > 0:
         s, f = int(st[t, j]), int(src[t, j]); out[j] = (s, t); t, j = s, f

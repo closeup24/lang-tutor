@@ -274,7 +274,8 @@ async function turn(f32,hello=false){
         }
         if(e.t==="say"){
           put(); said=true; bt.lang=target();
-          fill(bt,e.fix ? h("b",{},...lit(e.text.slice(0,e.fix))) : "",...lit(e.text.slice(e.fix || 0)));
+          const a=e.after || 0,z=a+(e.fix || 0);      // поправка бывает и посреди ответа
+          fill(bt,...lit(e.text.slice(0,a)),z>a ? h("b",{},...lit(e.text.slice(a,z))) : "",...lit(e.text.slice(z)));
           if(e.fix && nextFix && ["fix","drill"].includes(row.mode)) showFix(row.r,nextFix);
         }
         if(e.t==="notes" && e.text){tr.textContent=e.text;tr.hidden=!S.tr;row.tr=true}

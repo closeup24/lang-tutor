@@ -6,6 +6,7 @@ import numpy as np
 import torch
 
 BLANK = 0
+PORTION = 300_000                                    # вариантов × кадров за один подсчёт, около 60 МБ. Всё сразу нельзя: на минуту речи нужно полгигабайта
 
 
 def align(lp: np.ndarray, ids: list[int]):
@@ -32,28 +33,25 @@ def align(lp: np.ndarray, ids: list[int]):
 def rescore(lp, ids, sp, tasks, ctx: int = 2, dev=None) -> list[np.ndarray]:
     """tasks: [(a, b, [замены для звуков a..b])] → для каждой задачи логарифм вероятности окрестности с каждой заменой."""
     dev = dev or ("cuda" if torch.cuda.is_available() else "cpu")
-    n, T, win, seqs = len(ids), len(lp), [], []
-    for k, (a, b, alts) in enumerate(tasks):
+    n, T, out, part = len(ids), len(lp), [], []
+    for a, b, alts in tasks:
         l, r = max(0, a - ctx), min(n - 1, b + ctx)
         t0 = 0 if l == 0 else (sp[l - 1][1] + sp[l][0]) // 2
-        t1 = T if r == n - 1 else (sp[r][1] + sp[r + 1][0] + 1) // 2
-        win.append((t0, max(t1, t0 + 1)))
-        seqs += [(k, ids[l:a] + list(q) + ids[b + 1:r + 1]) for q in alts]
-    L, S = max(b - a for a, b in win), max(len(s) for _, s in seqs)
-    x = torch.full((len(win), L, lp.shape[1]), -30.0)
-    for i, (a, b) in enumerate(win):
-        x[i, :b - a] = torch.from_numpy(lp[a:b])
-    who = torch.tensor([k for k, _ in seqs])
-    tgt = torch.zeros(len(seqs), max(S, 1), dtype=torch.long)
-    for i, (_, s) in enumerate(seqs):
-        tgt[i, :len(s)] = torch.tensor(s, dtype=torch.long)
-    ll = -torch.nn.functional.ctc_loss(x.to(dev)[who.to(dev)].transpose(0, 1), tgt.to(dev), torch.tensor([b - a for a, b in win])[who].to(dev),
-                                       torch.tensor([len(s) for _, s in seqs]).to(dev), blank=BLANK, reduction="none", zero_infinity=False).cpu().numpy()
-    ll = np.where(np.isfinite(ll), ll, -200.0)
-    out, i = [], 0
-    for _, _, alts in tasks:
-        out.append(ll[i:i + len(alts)]); i += len(alts)
-    return out
+        t1 = max(t0 + 1, T if r == n - 1 else (sp[r][1] + sp[r + 1][0] + 1) // 2)
+        new = (t0, t1, [ids[l:a] + list(q) + ids[b + 1:r + 1] for q in alts])
+        if part and max(y - x for x, y, _ in [*part, new]) * sum(len(s) for *_, s in [*part, new]) > PORTION:
+            out += _portion(lp, part, dev); part = []
+        part.append(new)
+    return out + _portion(lp, part, dev)
+
+
+def _portion(lp, part, dev) -> list[np.ndarray]:
+    """part: [(первый кадр, последний+1, [цепочки звуков])] — несколько задач одним подсчётом, у каждой цепочки своя копия кадров."""
+    many = [len(s) for *_, s in part]; who = torch.tensor(np.repeat(np.arange(len(part)), many), device=dev); seqs = [torch.tensor(q, dtype=torch.long) for *_, s in part for q in s]
+    pad = torch.nn.utils.rnn.pad_sequence; x = pad([torch.from_numpy(lp[a:b]) for a, b, _ in part], padding_value=-30.0).to(dev)
+    ll = -torch.nn.functional.ctc_loss(x[:, who], pad(seqs, batch_first=True).to(dev), torch.tensor([b - a for a, b, _ in part], device=dev)[who], torch.tensor([len(q) for q in seqs], device=dev),
+                                       blank=BLANK, reduction="none", zero_infinity=False).cpu().numpy()
+    return np.split(np.where(np.isfinite(ll), ll, -200.0), np.cumsum(many)[:-1])
 
 
 def margins(lp, ids, sp, dev=None) -> np.ndarray:

@@ -265,7 +265,7 @@ def test_never_dear(monkeypatch):
     assert isinstance(api.failed("Собеседник", "OpenRouter", 404, "No endpoints found that satisfy the max price for this request"), api.TooDear)
 
 
-def test_failure_in_plain_words():
+def test_seller_failure_in_plain_words():
     assert "кончились деньги" in str(api.failed("Голос", "OpenRouter", 402, "{…}")) and "ключ не подошёл" in str(api.failed("Голос", "Azure", 401, ""))
 
 
@@ -327,10 +327,50 @@ def test_any_issue_leads_to_a_drill(code):
         assert drills.book(code)[drills.of(code, dict(kind="stress", want=2, heard=1, word=word))]["kind"] == "stress"
 
 
+@pytest.mark.parametrize("mode, wait", [("fix", 0), ("fix", .9), ("drill", .9)])
+def test_correction_finds_its_place(base, monkeypatch, mode, wait):
+    """Разбор готов — поправка звучит первой. Ещё считается (сервер без видеокарты) — собеседник сначала откликается на смысл, вопрос оставляет на конец. «С повтором» разбора ждёт всегда."""
+    import numpy as np
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    import server
+    async def gives(x): return x
+    async def slow(*a, **k): await asyncio.sleep(wait); return dict(words=[], issues=[dict(word="Praga", show="Praga", kind="sound", level=0, bad=90, red=True, text="нужно h", say="Praha.")], text="Praga je krásná")
+    async def reply(*a, **k):
+        for s in ("Ano, moc hezké město, viď. ", "Byla jsem tam v létě. ", "A co se ti líbí?", " ### Да"): yield s
+    async def voice(http, s, *a): yield 16000, b"\0" * 320
+    for f, k, v in ((server, "analyse", slow), (server, "layers", lambda *a: gives(None)), (server, "body_wav", lambda r: gives(np.zeros(16000, np.float32))), (server.speech, "transcribe", lambda *a: gives("Praga je krásná")), (server.speech, "speak", voice),
+                    (server.lexicon, "restore", lambda h, t, *a: gives(t)), (server.commands, "recognise", lambda *a: gives(None)), (server.api, "reply", reply), (server.drills, "levels", lambda *a: {})):
+        monkeypatch.setattr(f, k, v)
+    monkeypatch.setitem(server.A, "cs", 1); monkeypatch.setattr(server, "HTTP", None, raising=False)
+    @web.middleware
+    async def me(req, handler): req["user"] = base.owner(); return await handler(req)
+    async def go():
+        app = web.Application(middlewares=[me]); app.add_routes([web.post("/t", server.h_turn)])
+        async with TestClient(TestServer(app)) as c: return [json.loads(x) for x in (await (await c.post(f"/t?pair=ru-cs&lang=cs&mode={mode}&pick=1&sid={mode}{wait}")).text()).splitlines()]
+    z = asyncio.run(go()); say = next(x for x in z if x["t"] == "say"); fix = say["text"][say["after"]:say["after"] + say["fix"]]; heard = " ".join(x["text"].strip() for x in z if x["t"] == "audio")
+    assert not [x for x in z if x["t"] == "error"] and "Praha" in fix and heard == say["text"]      # что слышно, то и на экране
+    assert (say["text"].endswith("líbí?") and say["text"][:say["after"]].strip() == ("Ano, moc hezké město, viď. Byla jsem tam v létě." if wait else "")) if mode == "fix" else say["text"] == fix.strip()
+    page = base.text(base.folder(1, "ru", "cs"), next(x for x in z if x["t"] == "done")["talk"]); assert f"[{fix.strip()}]" in page
+
+
 def test_failure_in_plain_words(capsys):
     """Своё сообщение — как есть, ошибка программы — простыми словами, а след остаётся в журнале сервера."""
     from tutor import api
     assert api.plain(RuntimeError("Нет ключа")) == "Нет ключа" and "Сбой" in api.plain(KeyError("i")) and "KeyError" in capsys.readouterr().err and "Связь" in api.plain(ConnectionError("x"))
+
+
+def test_long_takes_fit_into_memory():
+    """На сервере 1,9 ГБ: тишина в конце снимается, а речь остаётся; варианты считаются порциями с тем же ответом; память о прошлых записях ограничена."""
+    import numpy as np
+    import server
+    from tutor import audio, score
+    r = np.random.default_rng(1); hum = lambda s, a: (a * r.standard_normal(int(s * 16000))).astype(np.float32); word = np.concatenate([hum(.4, .001), hum(.6, .2), hum(.15, .01)])      # громкое слово с тихим концом
+    x = audio.trim(np.concatenate([word, hum(1.5, .001)])); assert len(word) <= len(x) <= len(word) + 6400 and len(audio.trim(word)) == len(word) and len(audio.trim(hum(.3, .2))) == 4800
+    lp = np.log(r.dirichlet(np.ones(12), 400)).astype(np.float32); ids = r.integers(1, 12, 40).tolist(); sp = score.align(lp, ids); a = score.margins(lp, ids, sp, "cpu"); one, score.PORTION = score.PORTION, 2000
+    try: assert np.allclose(a, score.margins(lp, ids, sp, "cpu"), atol=1e-4) and a.shape == (40, 12)
+    finally: score.PORTION = one
+    server.LAST.clear(); [server.remember(str(k), np.zeros(58 * 16000, np.float32), {}, 1) for k in range(30)]; assert list(server.LAST) == [str(k) for k in range(20, 30)]; server.LAST.clear()
 
 
 def test_drill_sound_of_two():
