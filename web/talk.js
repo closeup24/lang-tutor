@@ -22,7 +22,15 @@ const stepName = bad => { const k = C.picks.findIndex(p => bad >= p.at); return 
 const gauge = q => h("div", "gauge", h("span", {}, "Серьёзность ", h("b", {}, q.bad), " из 100"), h("div", { class: "scale " + (q.red ? "error" : "maybe") }, h("i", { style: `width:${q.bad}%` }), C.picks.map(p => h("u", { style: `left:${p.at}%` }))), h("small", {}, `Замечаю ${stepName(q.bad)}.` + (q.habit > 0 ? " Прибавил: это твоя частая ошибка." : q.habit < 0 ? " Убавил: обычно этот звук у тебя верный." : "")));
 function wordSheet(r, n, max = S.pick, src) {
   const w = r.words[n], qs = r.issues.filter(q => q.i === n && q.level <= max);
-  sheet(w.text, h("div", "row between", phones(w, r.lang), ball(w.score)), h("p", "dim", "Сверху — какой звук нужен, под ним — что прозвучало."), h("div", "row", h("button", { class: "ear", onclick: () => hear(r, w, src).catch(oops) }, h("i"), "Как сказал я"), ear(() => sayUrl(w.text, { lang: r.lang }), "Как надо"), h("button", { onclick: () => addSheet(w.text, r.text) }, "В словарик")), qs.map(q => fact(r, q, !src)));
+  sheet(w.text, h("div", "row between", phones(w, r.lang), ball(w.score)), h("p", "dim", "Сверху — какой звук нужен, под ним — что прозвучало."), h("div", "row", h("button", { class: "ear", onclick: () => hear(r, w, src).catch(oops) }, h("i"), "Как сказал я"), ear(() => sayUrl(w.text, { lang: r.lang }), "Как надо"), h("button", { onclick: () => addSheet(w.text, r.text) }, "В словарик"), h("button", { onclick: e => second(e.currentTarget, r, w) }, "Второе мнение")), h("p", { class: "second", hidden: true }), qs.map(q => fact(r, q, !src)));
+}
+async function second(b, r, w) {     // та же запись на слух другой модели
+  const p = b.closest("dialog").querySelector(".second"), [caught, nag] = Q.models?.listen?.[C.second]?.[r.lang] || [], same = x => x.replace(/[^\p{L}]/gu, "").toLowerCase();
+  b.disabled = true; p.hidden = false; p.textContent = "Слушает другая модель…";
+  try {
+    const d = await api(`api/second?${new URLSearchParams({ lang: r.lang, text: r.text, ...(r.turn ? { turn: r.turn } : { id: r.id }) })}`, {}), hit = d.word && same(d.word.normalize("NFD").replace(/\u0301/g, "").normalize("NFC")) === same(w.text);
+    fill(p, h("b", {}, d.name), hit ? ` тоже слышит здесь ошибку: «${d.heard || d.word}».` : d.word ? ` здесь ошибки не слышит, зато нашла её в слове «${d.word}».` : " ошибки во фразе не слышит.", caught && h("small", {}, ` На экзамене она находит ${caught}% ошибок и зря ругает ${nag}% верных фраз.`));
+  } catch (e) { p.textContent = e.message; b.disabled = false; }
 }
 const fact = (r, q) => h("div", "fact " + (q.red ? "error" : "maybe"), h("p", {}, h("b", {}, q.word), " — ", q.text, q.red ? "" : " (возможно)"), q.tip && h("p", "dim", q.tip), gauge(q));
 

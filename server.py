@@ -91,6 +91,12 @@ async def h_assess(req):
     return web.json_response(r)
 
 
+async def h_second(req):
+    """Та же запись на слух другой модели: ?id= — недавняя, ?turn= — из прежних бесед."""
+    q = req.query; wav = mine(req, q["id"])["wav"] if q.get("id") else await run(audio.load, str(store.path(site_api.pair(req), int(q["turn"]))))
+    return web.json_response(await speech.second(HTTP, wav, q["text"][:400], code_of(req)))
+
+
 async def h_azure(req):
     """Та же запись глазами Azure — для сравнения с нашим разбором."""
     x = mine(req, req.match_info["id"])
@@ -286,7 +292,7 @@ async def h_turn(req):
 
 async def h_config(req):
     q = json.loads((ROOT / "web" / "quality.json").read_text(encoding="utf8"))
-    return web.json_response(dict(models.page(q), modes=coach.MODES, picks=[dict(name=n, at=t) for n, t in zip(coach.PICKS, coach.PICK)], scenes={k: dict(name=v["name"], task=v["task"]) for k, v in coach.SCENES.items()}, spent=api.spent["usd"], azure=[c for c in A if api.env("AZURE_SPEECH_KEY") and c in speech.AZURE_SCORES],
+    return web.json_response(dict(models.page(q), second=speech.SECOND, modes=coach.MODES, picks=[dict(name=n, at=t) for n, t in zip(coach.PICKS, coach.PICK)], scenes={k: dict(name=v["name"], task=v["task"]) for k, v in coach.SCENES.items()}, spent=api.spent["usd"], azure=[c for c in A if api.env("AZURE_SPEECH_KEY") and c in speech.AZURE_SCORES],
                                   native={c: lang(c).NAME for c in NATIVE}, langs={c: dict(name=lang(c).NAME, by=coach.SPEAK[c][0], rate=lang(c).RATE, phrases=lexicon.PHRASES[c], letters=lang(c).LETTER, demo=[dict(i=i, text=d["text"], note=d["note"]) for i, d in enumerate(DEMO[c])]) for c in A}))
 
 
@@ -390,7 +396,7 @@ async def start(app):
 sys.path.insert(0, str(ROOT / "lab"))
 DEMO = {c: demo_items(c) for c in ready()}
 app = web.Application(client_max_size=30 << 20, middlewares=[guard, site_api.door]); app.on_startup.append(start)
-app.add_routes([web.get("/", index), web.get("/healthz", healthz), web.get("/api/config", h_config), web.post("/api/assess", h_assess), web.get("/api/say", h_say), web.get("/api/wav/{id}", h_wav), web.get("/api/azure/{id}", h_azure), web.get("/api/demo/{i}", h_demo), web.post("/api/turn", h_turn), web.post("/api/reset", h_reset),
+app.add_routes([web.get("/", index), web.get("/healthz", healthz), web.get("/api/config", h_config), web.post("/api/assess", h_assess), web.get("/api/say", h_say), web.get("/api/wav/{id}", h_wav), web.get("/api/azure/{id}", h_azure), web.post("/api/second", h_second), web.get("/api/demo/{i}", h_demo), web.post("/api/turn", h_turn), web.post("/api/reset", h_reset),
                 web.post("/api/keep", h_keep), web.post("/api/try/{stage}", h_try), web.get("/api/rating", h_rating), web.post("/api/rating", h_rating), *site_api.R, web.static("/", ROOT / "web")])
 if __name__ == "__main__":
     web.run_app(app, host=os.environ.get("LT_HOST", "127.0.0.1"), port=PORT, print=None)

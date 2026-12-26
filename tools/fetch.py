@@ -3,6 +3,7 @@
 python tools/fetch.py           — для работы и проверок, 2,8 ГБ: модель слуха, обученные слои, экзаменационные записи, словари, немного речи носителей, библиотеки страницы
 python tools/fetch.py --train   — ещё 10 ГБ речи носителей, чтобы обучать слои заново
 python tools/fetch.py --models  — только модели и словари, --page — только библиотеки страницы: это нужно сайту
+python tools/fetch.py --pack    — собрать новый комплект из обученного здесь: out/kit.zip и его контрольная сумма
 """
 import hashlib, json, re, sys, tarfile, urllib.request, zipfile
 from pathlib import Path
@@ -13,10 +14,15 @@ def get(u, p):
     if not p.exists(): p.parent.mkdir(parents=True, exist_ok=True); print(p.relative_to(R), flush=True); t = p.with_suffix(p.suffix + ".part"); urllib.request.urlretrieve(u, t); t.replace(p)
     return p
 def kit():
-    if (R / "models/ru_head.pt").exists() and (R / "models/cs_head.pt").exists(): return
+    if all((R / f"models/{c}_limits.json").exists() for c in ("ru", "uk", "cs", "en", "es")): return
     z = get(KIT[0], "out/kit.zip")
     if hashlib.sha256(z.read_bytes()).hexdigest() != KIT[1]: z.unlink(); raise SystemExit("Комплект повреждён: контрольная сумма не сошлась")
     zipfile.ZipFile(z).extractall(R); z.unlink()
+def pack():
+    z = R / "out/kit.zip"
+    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as k:
+        for f in sorted([*(R / "models").glob("*_*.*"), *(R / "data/errors").glob("*.wav")]): k.write(f, f.relative_to(R))
+    print(z, f"{z.stat().st_size / 1e6:.0f} МБ", hashlib.sha256(z.read_bytes()).hexdigest())
 def page():     # библиотеки и шрифты страницы (OFL); нет шрифтов — страница возьмёт системные
     for n, v, F in (("@ricky0123/vad-web", "0.0.31", ("bundle.min.js", "vad.worklet.bundle.min.js", "silero_vad_v6.onnx")), ("onnxruntime-web", "1.31.1", ("ort.wasm.min.js", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"))):
         for f in F: get(f"https://cdn.jsdelivr.net/npm/{n}@{v}/dist/{f}", f"web/vendor/{f}")
@@ -38,3 +44,4 @@ if __name__ == "__main__":
     if A <= {"--train"}: kit(); ear(); page(); speech()
     if "--page" in A: page()
     if "--models" in A: kit(); ear()
+    if "--pack" in A: pack()

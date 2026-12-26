@@ -277,6 +277,48 @@
     "usd1000": 0.112
    }
   },
+  "listen": {
+   "google/gemini-3.8-flash": {
+    "cs": [
+     76,
+     18
+    ],
+    "en": [
+     89,
+     8
+    ],
+    "es": [
+     69,
+     3
+    ],
+    "ru": [
+     91,
+     6
+    ],
+    "uk": [
+     58,
+     13
+    ]
+   },
+   "google/gemini-4-hydrogen": {
+    "ru": [
+     87,
+     3
+    ]
+   },
+   "qwen/qwen3.8-omni-flash": {
+    "ru": [
+     56,
+     37
+    ]
+   },
+   "xiaomi/mimo-v2.6-flash": {
+    "ru": [
+     51,
+     26
+    ]
+   }
+  },
   "stt": {
    "google/gemini-3.5-transcribe": {
     "cs": 95.9,

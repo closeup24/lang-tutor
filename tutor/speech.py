@@ -6,7 +6,7 @@ from xml.sax.saxutils import escape
 
 import numpy as np
 
-from . import api, audio, models
+from . import api, audio, coach, models
 
 HEAD, SR = "Ocp-Apim-Subscription-Key", 24000
 LOCALE = {"ru": "ru-RU", "cs": "cs-CZ"}
@@ -104,3 +104,33 @@ async def azure_score(http, wav, text: str, code: str) -> dict:
     if r.status_code != 200:
         raise api.failed("Оценка произношения", models.AZ, r.status_code, r.text)
     return r.json()
+
+
+# Второе мнение: большая модель слушает ту же запись. Для поправки в разговоре медленно (около 3 с), поэтому только по кнопке; замер — lab/listeners.py и lab/second.py
+SECOND = "google/gemini-3.8-flash"
+JUDGE = """Ты строгий преподаватель фонетики. На записи ученик читает {l} фразу: «{t}».
+Слушай звуки и ударение, а не смысл. Большинство записей верные, но в некоторых одно слово произнесено с другим звуком или с ударением не на том слоге.
+Ответь одним объектом JSON: {{"accuracy": число 0–100, "word": "слово с ошибкой или пустая строка", "heard": "как оно прозвучало"}}"""
+
+
+def judge(wav: bytes, text: str, code: str, model: str = SECOND) -> dict:
+    """Запрос ко второму мнению."""
+    return {"model": model, "messages": [{"role": "user", "content": [{"type": "text", "text": JUDGE.format(l=coach.SPEAK[code][1], t=text)}, {"type": "input_audio", "input_audio": {"data": base64.b64encode(wav).decode(), "format": "wav"}}]}],
+            "max_tokens": 1500, "reasoning": {"effort": "low"}, "usage": {"include": True}, **api.terms(model)}
+
+
+def verdict(d: dict) -> dict:
+    """Его ответ: слово с ошибкой (или пусто) и как оно прозвучало."""
+    t = d["choices"][0]["message"].get("content") or ""; x = json.loads(t[t.find("{"):t.rfind("}") + 1])
+    return dict(word=str(x.get("word") or "")[:60], heard=str(x.get("heard") or "")[:80])
+
+
+async def second(http, wav, text: str, code: str) -> dict:
+    r = await http.post(api.URL + "/chat/completions", headers=api.headers(), json=judge(audio.wav_bytes(wav), text, code))
+    if r.status_code != 200:
+        raise api.failed("Второе мнение", "OpenRouter", r.status_code, r.text)
+    d = r.json(); api.count(d.get("usage"), "второе мнение")
+    try:
+        return verdict(d) | dict(name=models.TALK[SECOND]["name"])
+    except ValueError:
+        raise RuntimeError("Модель ответила неразборчиво — спроси ещё раз")
