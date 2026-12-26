@@ -1,21 +1,28 @@
-"""Разговор без человека: «ученик» — записанный голос с нарочной ошибкой, потом он повторяет верно. Смотрим события, задержки, цену.   python lab/talk_test.py ru"""
-import json, sys, time, urllib.parse, urllib.request
+"""Разговор целиком через работающий сервер: реплики вслух → ответы, просьбы, задержки, цена.   python lab/talk_test.py ru [режим]"""
+import asyncio, json, sys, time
+import httpx
 sys.path.insert(0, "lab")
 from cases import E, get
-U = "http://127.0.0.1:8791"
-LINES = {"ru": ["Привет! Как у тебя дела?", "Он зво́нит мне каждый день.", "Он звонит мне каждый день.", "Вчера мы ездили на море."], "cs": ["Dobrý den, jmenuju se Petr a učím se česky.", "Dnes ráno jsem pil černou kavu a četl knihu.", "Dnes ráno jsem pil černou kávu a četl knihu.", "Včera já jsem šel do obchod."]}
-def turn(wav, **q):
-    r = urllib.request.Request(f"{U}/api/turn?" + urllib.parse.urlencode(q), data=wav); t = time.time(); ev = []
-    with urllib.request.urlopen(r, timeout=90) as x:
-        for l in x: ev.append((round(time.time() - t, 2), json.loads(l)))
-    return ev
-if __name__ == "__main__":
-    for c in sys.argv[1:] or LINES:
-        for strict in (0, 1):
-            sid = f"t{time.time()}"; print(f"\n===== {c}, {'просит повторить' if strict else 'по ходу беседы'}")
-            for l in LINES[c]:
-                ev = turn(get((E, "george", l)).read_bytes(), sid=sid, lang=c, strict=strict); by = lambda k: [e for _, e in ev if e["t"] == k]
-                print("\nсказано :", l, "\nуслышал :", *(e["text"] for e in by("heard")))
-                for a in by("assess"): print("пометки :", a["data"]["score"], [("!" if q["red"] else "?") + q["word"] + ": " + q["text"] for q in a["data"]["issues"]])
-                for e in by("say"): print("ответ   :", f"[{e['text'][:e['fix']]}]" if e["fix"] else "", e["text"][e["fix"]:])
-                print("перевод :", *(e["text"] for e in by("notes")), "| звука", round(sum(len(e["pcm"]) * .75 / 2 / e["sr"] for e in by("audio")), 1), "с |", by("done")[-1].get("ms"), "$", by("done")[-1].get("usd"), *by("error"))
+code, mode = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "fix"
+SAY = {"ru": ["Привет! Он звони́т мне каждый день.", "Говори помедленнее, пожалуйста.", "Вчера я весь день чинил старый велосипед.", "Давай сыграем сценку в кафе.", "Здравствуйте, мне борщ и чай.", "Давай по-чешски."],
+       "cs": ["Dobrý den, mám rád černou kávu.", "Mluv prosím pomaleji.", "Včera jsem byl na hřišti s dětmi.", "Neopravuj mě, prosím.", "Mám malého psa a dva kocoury.", "Pro dnešek stačí."]}[code]
+
+
+async def main():
+    now = dict(lang=code, mode=mode, pick=1, rate=0, sid="test%d" % time.time()); usd = 0
+    async with httpx.AsyncClient(timeout=120) as h:
+        for t in [None, *SAY]:
+            q = {k: str(v) for k, v in now.items()} | ({} if t else {"hello": "1"}); t0 = time.time(); first = None
+            async with h.stream("POST", "http://127.0.0.1:8791/api/turn", params=q, content=open(get((E, "george", t)), "rb").read() if t else b"") as r:
+                async for l in r.aiter_lines():
+                    e = json.loads(l)
+                    if e["t"] == "audio": first = first or time.time() - t0
+                    if e["t"] == "heard": print("\nУЧЕНИК:", e["text"], f"(дословно: {e['raw']})" if e.get("raw") else "")
+                    if e["t"] == "set": print("   изменилось:", e["set"]); now |= {k: v for k, v in e["set"].items() if k in now}; now |= {"voice." + now["lang"]: e["set"]["voice"]} if "voice" in e["set"] else {}
+                    if e["t"] == "assess": print("   пометки:", "; ".join(f"[{i['level']}] {i['word']}: {i['text']}" for i in e["data"]["issues"]) or "нет")
+                    if e["t"] == "say": print("РЕПЕТИТОР:", e["text"][:e["fix"]].upper() + e["text"][e["fix"]:])
+                    if e["t"] == "notes" and e["text"]: print("   (", e["text"], ")")
+                    if e["t"] == "error": print("СБОЙ", e["text"])
+                    if e["t"] == "done" and e.get("ms"): usd += e.get("usd", 0); print("   ", {k: round(v / 1000, 1) for k, v in e["ms"].items()}, f"первый звук {first or 0:.1f} с, ${e.get('usd', 0):.4f}")
+    print(f"\nвсего ${usd:.4f} за {len(SAY) + 1} ответов")
+asyncio.run(main())
