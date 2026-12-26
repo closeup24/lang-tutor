@@ -1,5 +1,6 @@
 """Слух: звук 16 кГц → вероятности звуков по кадрам в 20 мс. Большая модель одна на все языки, у каждого языка свой маленький слой."""
 import json
+import os
 from functools import lru_cache
 
 import numpy as np
@@ -49,6 +50,8 @@ class Pxeus:
         m.load_state_dict({k.removeprefix("model."): x for k, x in load_file(str(d / "model.safetensors")).items()}, strict=True)
         self.dev = "cuda" if torch.cuda.is_available() else "cpu"
         self.m = m.to(self.dev).eval()
+        if self.dev == "cpu" and os.environ.get("LT_FULL") != "1":      # на процессоре веса по 8 бит: вдвое быстрее и вчетверо меньше памяти, ошибок столько же (lab/small.py)
+            self.m = torch.ao.quantization.quantize_dynamic(self.m, {nn.Linear}, dtype=torch.qint8)
         v = json.load(open(d / "ipa_vocab.json", encoding="utf8"))
         self.vocab = [k for k, _ in sorted(v.items(), key=lambda x: x[1])]
 

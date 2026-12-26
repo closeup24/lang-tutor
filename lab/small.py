@@ -1,5 +1,6 @@
 """Можно ли сжать слух для сервера без видеокарты: веса в 8 бит вместо 32. Сравнивает скорость, память и ошибки в звуках у носителей."""
-import sys, time
+import os, sys, time
+os.environ["LT_FULL"] = "1"
 import numpy as np, torch
 from tutor import audio, lang, recognizers as R
 from feats import fleurs

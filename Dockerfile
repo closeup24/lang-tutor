@@ -5,13 +5,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app PATH="/app/.ven
 WORKDIR /app
 COPY --from=uv /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --python /usr/local/bin/python && useradd --uid 10010 --no-create-home tutor && mkdir /data && chown 10010 /data
+RUN uv sync --frozen --no-dev --python /usr/local/bin/python && useradd --uid 10010 --no-create-home tutor
 COPY tools/fetch.py ./tools/
 RUN python tools/fetch.py --page
 COPY tutor ./tutor
 COPY lab/cases.py lab/pseudo.py ./lab/
 COPY web ./web
 COPY server.py site_api.py ./
+RUN mkdir -p /data out && chown 10010 /data out
 ARG COMMIT=""
 ENV LT_COMMIT=$COMMIT LT_HOST=0.0.0.0 LT_SITE=1 LT_HOME=/data
 USER 10010

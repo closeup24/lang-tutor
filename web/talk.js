@@ -4,7 +4,7 @@
 /* ---------- разбор произношения ---------- */
 const L = (p, c) => C.langs[c]?.letters[p] || p, noticed = (r, max = S.pick) => r.issues.filter(q => q.level <= max);
 const hear = (r, w, src) => play(src || "api/wav/" + r.id, w.phones[0].start - .05, w.phones.at(-1).end + .08);
-const phones = (w, c) => h("span", "ph", w.phones.map(p => h("span", { class: p.verdict, style: `flex-grow:${Math.max(1, Math.round((p.end - p.start) * 20))}` }, L(p.want, c), p.verdict !== "ok" && h("small", {}, p.heard === "∅" ? "нет" : L(p.heard, c)))));
+const phones = (w, c) => h("span", "ph", w.phones.map(p => h("span", { class: w.stress && p.want.startsWith("ˈ") ? w.stress.verdict : p.verdict, style: `flex-grow:${Math.max(1, Math.round((p.end - p.start) * 20))}` }, L(p.want, c), p.verdict !== "ok" && h("small", {}, p.heard === "∅" ? "нет" : L(p.heard, c)))));
 const lit = t => t.split(/([\p{L}\u0301][\p{L}\p{M}'’-]*)/u).map(x => /^\p{L}/u.test(x) ? h("span", "w", x) : x);     // каждое слово можно нажать
 function marked(r, text, max, src) {     // реплика строкой: помеченные слова подчёркнуты, по нажатию — подробности
   const p = h("p", { class: "text", lang: r.lang }), bad = new Map(noticed(r, max).map(q => [q.i, q])); let i = 0; const low = text.toLowerCase();

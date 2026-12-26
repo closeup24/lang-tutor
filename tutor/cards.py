@@ -13,7 +13,7 @@ FILL = """Ученик учит {what} язык, его родной — {own}. 
 "translation": "{tr}",
 "example": "короткий живой пример на изучаемом языке, до 9 слов, слово в нём стоит так, как его говорят",
 "example_translation": "перевод примера на {own}",
-"note": "одна полезная мелочь на {own} языке: род, управление, частая ловушка для ученика с его родным языком; нет такой — пустая строка",
+"note": "одна полезная мелочь на {own} языке: род, управление, частая ловушка для ученика с его родным языком; об артикле — только если он в этом языке есть; нет такой — пустая строка",
 "forms": ["если это одно слово — другие его формы, которые ученик может сказать: падежи, числа, времена, до 14 штук; для фразы — пустой список"],
 "noun": "одно английское слово: что нарисовать, чтобы вспомнить это слово или фразу; предмет или действие, а не понятие",
 "picture": "2–4 английских слова для поиска такой фотографии"}}"""
@@ -48,7 +48,7 @@ async def _json(http, url, **k):
 async def _arasaac(http, q, code):
     """Пиктограммы ARASAAC: рисованные, понятные, есть почти для каждого бытового слова."""
     d = await _json(http, f"https://api.arasaac.org/v1/pictograms/{code}/search/{quote(q, safe='')}")
-    return [dict(url=f"https://static.arasaac.org/pictograms/{x['_id']}/{x['_id']}_500.png", thumb=f"https://static.arasaac.org/pictograms/{x['_id']}/{x['_id']}_300.png", by="Sergio Palao, ARASAAC", license="CC BY-NC-SA", page=f"https://arasaac.org/pictograms/{code}/{x['_id']}") for x in d if not (x.get("sex") or x.get("violence"))][:6]
+    return [dict(url=f"https://static.arasaac.org/pictograms/{x['_id']}/{x['_id']}_500.png", thumb=f"https://static.arasaac.org/pictograms/{x['_id']}/{x['_id']}_300.png", by="Sergio Palao, ARASAAC", license="CC BY-NC-SA", page=f"https://arasaac.org/pictograms/{code}/{x['_id']}") for x in d if not (x.get("sex") or x.get("violence") or any(re.search(r"breast|nipple|naked", k.get("keyword", "")) for k in x.get("keywords", [])))][:6]
 
 
 async def _pixabay(http, q, _):

@@ -1,12 +1,12 @@
 """Экзамен: ловит ли оценщик настоящую ошибку в звуке и не ругает ли верные записи.   python lab/exam.py ru"""
-import collections, sys
+import collections, os, sys
 import numpy as np
 sys.path.insert(0, "lab")
 from cases import VOICES, cases, path
 from report import save
 import torch
 from tutor import OUT, assess, audio, coach, recognizers as R
-LAY = OUT / "layers"; LAY.mkdir(exist_ok=True)
+SMALL = not torch.cuda.is_available() and os.environ.get("LT_FULL") != "1"; LAY = OUT / ("layers8" if SMALL else "layers"); LAY.mkdir(exist_ok=True)      # у сжатой модели свой кеш, а её итог в quality.json не пишем
 def layers(p):
     """Слои слуха записи. Зависят только от неё, поэтому лежат в кеше: повторный экзамен идёт секунды и без видеокарты."""
     f = LAY / (p.stem + ".pt")
@@ -48,4 +48,4 @@ if __name__ == "__main__":
     seen = lambda r, k, word=None: any(q["level"] <= k and word in (None, q["word"]) for q in coach.issues(r, c))
     picks = [[round(100 * float(np.mean([seen(b, k, s[3]) for s, _, _, b in Q]))), round(100 * float(np.mean([seen(g, k) for _, _, g, _ in Q])))] for k in range(len(coach.PICKS))]
     print("   придирчивость (замечено нужное слово / верных фраз задето зря):", "; ".join(f"{t} {a}% / {b}%" for t, (a, b) in zip(coach.PICKS, picks)))
-    save(c, "exam", dict(total=tot, picks=picks, kinds={k: dict(caught=pc(x, 0), named=pc(x, 1), word=pc(x, 6), n=len(x)) for k, x in K.items()}, voices={k: dict(word=pc(x, 6), falsered=pc(x, 3), n=len(x)) for k, x in V.items()}))
+    if not SMALL: save(c, "exam", dict(total=tot, picks=picks, kinds={k: dict(caught=pc(x, 0), named=pc(x, 1), word=pc(x, 6), n=len(x)) for k, x in K.items()}, voices={k: dict(word=pc(x, 6), falsered=pc(x, 3), n=len(x)) for k, x in V.items()}))

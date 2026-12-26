@@ -23,9 +23,11 @@ def page():     # библиотеки и шрифты страницы (OFL); �
     for n in ("golos-text", "literata"):
         for x in ("latin", "latin-ext", "cyrillic"): get(f"https://cdn.jsdelivr.net/npm/@fontsource-variable/{n}/files/{n}-{x}-wght-normal.woff2", f"web/vendor/{n}-{x}.woff2")
 def ear():      # PhoneticXEUS, 2,2 ГБ
-    M = "changelinglab/PhoneticXeus"
+    M, done = "changelinglab/PhoneticXeus", R / "models/pxeus_gpu/.ready"
+    if done.exists(): return
     for x in json.load(urllib.request.urlopen(f"{HF}/api/models/{M}/tree/main?recursive=true")):
         if x["type"] == "file" and re.search(r"^(pxeus/.*|ipa_vocab\.json|model\.safetensors|config\.json)$", x["path"]): get(f"{HF}/{M}/resolve/main/{x['path']}", f"models/pxeus_gpu/{x['path']}")
+    done.touch()
 def speech():   # носители FLEURS: для проверок, а с --train и для обучения
     for c, d in (("cs", "cs_cz"), ("ru", "ru_ru"), ("uk", "uk_ua"), ("en", "en_us"), ("es", "es_419")):
         for s in ("dev", "train") if "--train" in sys.argv else ("dev",):
