@@ -6,7 +6,7 @@ sys.path.insert(0, "lab")
 from cases import path
 from pseudo import czech, items
 from tutor import DATA, OUT, audio, lang, recognizers as R
-SIZE = {"cs": (480, 360), "ru": (560, 520), "uk": (330, 330), "en": (330, 330), "es": (330, 330)}       # женщин, мужчин
+SIZE = {"cs": (480, 360), "ru": (560, 520), "uk": (330, 330), "en": (330, 330), "es": (260, 260)}       # женщин, мужчин
 CYR = ("ru", "uk")
 def fleurs(code, part, lo=3, hi=13):
     """[(файл, текст, пол, номер фразы)] — без цифр и латиницы."""

@@ -9,7 +9,8 @@ from report import save
 from tutor import assess as As, audio
 c = sys.argv[1]; a = As.Assessor(c); L = a.L; random.seed(4)
 used = {x[0] for x in train_natives(c)}; rows = [r for p in ("train", "dev") for r in fleurs(c, p, hi=12) if r[0] not in used]; random.shuffle(rows)
-N = [r[:3] for r in rows if r[2] == "FEMALE"][:70] + [r[:3] for r in rows if r[2] == "MALE"][:70]
+K = 70 if c in ("ru", "cs") else 45                                  # на процессоре фраза обходится в несколько секунд
+N = [r[:3] for r in rows if r[2] == "FEMALE"][:K] + [r[:3] for r in rows if r[2] == "MALE"][:K]
 P = [(path(*v, s), t, "pseudo") for v, s, t in items(c, "tune")]
 X, Y, G, Kd, worst, miss, SW, SP = [], [], [], [], [], [], [], []
 for u, (f, t, kind) in enumerate(N + P):

@@ -701,6 +701,11 @@
     12.6,
     10.1
    ]
+  },
+  "stress": {
+   "natives": 95.4,
+   "pseudo": NaN,
+   "words": 1305
   }
  }
 }
