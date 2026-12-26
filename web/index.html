@@ -1,59 +1,45 @@
 <!doctype html>
 <html lang="ru">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Репетитор произношения</title>
-<link rel="icon" href="data:,">
-<link rel="stylesheet" href="/style.css">
-<header>
-  <h1>Репетитор</h1>
-  <div id="langs" class="seg" role="radiogroup" aria-label="Язык"></div>
-  <nav role="tablist">
-    <button role="tab" data-tab="talk" aria-selected="true">Разговор</button>
-    <button role="tab" data-tab="phrase" aria-selected="false">Фраза</button>
-    <button role="tab" data-tab="how" aria-selected="false">Как работает</button>
-    <button role="tab" data-tab="quality" aria-selected="false">Качество</button>
-  </nav>
-  <span id="spent" title="Потрачено на облако с запуска сервера"></span>
-</header>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Репетитор</title>
+<meta name="description" content="Разговор голосом по-русски и по-чешски: репетитор слышит, как ты произносишь">
+<meta name="theme-color" content="#f3f5f9" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#0d1426" media="(prefers-color-scheme:dark)">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+
+<nav id="tabs" aria-label="Разделы">
+  <a href="#talk">Разговор</a><a href="#try">Проверь сам</a><a href="#how">Как работает</a><a href="#journal">Журнал</a>
+</nav>
 
 <main id="talk">
-  <div class="row">
-    <button id="call" class="main">Начать разговор</button>
-    <span id="state" class="state" role="status">выключен</span>
-    <span id="meter" aria-hidden="true"><i></i></span>
-  </div>
-  <details><summary>Настройки</summary>
-    <div class="grid">
-      <label>Ошибки<select id="strict"><option value="0">поправлять по ходу беседы<option value="1">останавливать и просить повторить</select></label>
-      <label>Голос<select id="voice"></select></label>
-      <label>Собеседник<select id="model"></select></label>
-      <label id="lvl">Уровень<select id="level"><option>A1<option selected>A2<option>B1<option>B2</select></label>
-      <label>Пауза до ответа, с<input id="pause" type="number" min="0.4" max="3" step="0.1" value="0.8"></label>
-    </div>
-  </details>
+  <section id="hero">
+    <h1>Поговорим?</h1>
+    <p>Нажми на кнопку внизу и говори. Репетитор ответит голосом и услышит, как ты произносишь звуки и ставишь ударения.</p>
+    <div id="about"></div>
+  </section>
   <div id="log" aria-live="polite"></div>
 </main>
-
-<main id="phrase" hidden>
-  <div class="row">
-    <input id="text" aria-label="Фраза для чтения" spellcheck="false">
-    <button id="next" title="Другая фраза">Другая</button>
+<footer id="dock">
+  <div id="modes"></div>
+  <div id="tune"></div>
+  <div id="deck">
+    <button id="fixes" class="side" hidden><b class="plate red">0</b><small>поправить</small></button>
+    <button id="call" aria-describedby="state">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><circle class="rim" cx="50" cy="50" r="49"/><circle class="key" cx="50" cy="50" r="43.5"/><text x="50" y="80" text-anchor="middle">a</text>
+        <g class="mark"><circle class="ring" cx="50" cy="28" r="7.5"/><path class="caron" d="M38 20 L50 32 L62 20"/><path class="acute" d="M44 34 L56 18"/></g></svg>
+      <span class="sr">Начать разговор</span>
+    </button>
+    <button id="more" class="side"><b aria-hidden="true">•••</b><small>ещё</small></button>
   </div>
-  <div class="row">
-    <button id="rec" class="main">Записать</button>
-    <button id="sample">Образец</button>
-    <label class="file">Файл<input id="file" type="file" accept="audio/*" hidden></label>
-    <select id="demo" aria-label="Готовый пример с ошибкой"></select>
-  </div>
-  <p id="pstat" class="stat" role="status"></p>
-  <section id="result" hidden></section>
-</main>
+  <p id="state" role="status">Начать разговор</p>
+</footer>
 
+<main id="try" hidden></main>
 <main id="how" hidden></main>
-<main id="quality" hidden></main>
-<script src="/vendor/ort.wasm.min.js"></script>
-<script src="/vendor/bundle.min.js"></script>
-<script src="/pages.js"></script>
-<script src="/app.js"></script>
+<main id="journal" hidden></main>
+<script src="vendor/ort.wasm.min.js"></script>
+<script src="vendor/bundle.min.js"></script>
+<script src="pages.js"></script>
+<script src="app.js"></script>
 </html>

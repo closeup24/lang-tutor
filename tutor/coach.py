@@ -133,7 +133,7 @@ def issues(r, code) -> list[dict]:
         if s := w["stress"]:
             n = len(re.findall("[аеёиоуыэюя]", w["text"].lower()))
             place = "последний" if s["want"] == n and n > 2 else ORDINAL[s["want"] - 1]
-            add("stress", s, f"ударение: нужно {_nth(w['text'], s['want'])}, прозвучало {_nth(w['text'], s['heard'])}", "ударный слог длиннее и чётче, остальные короче", f"Ударение на {place} слог.", 30)
+            add("stress", s, f"ударение: нужно {_nth(w['text'], s['want'])}, прозвучало {_nth(w['text'], s['heard'])}", "ударный слог длиннее и чётче, остальные короче", f"Ударение на {place} слог.", 30); out[-1]["show"] = _nth(w["text"], s["want"])
         for p in w["phones"]:
             if p["verdict"] == "ok":
                 continue
@@ -162,6 +162,7 @@ class Lesson:
     """Память одного разговора: история для модели, слово «на повторении», сколько раз каждое уже правили."""
 
     def __init__(self, code: str):
+        self.talk, self.turn = None, 0                # номер беседы в журнале, номер реплики
         self.code, self.hist, self.wait, self.count, self.n = code, [], None, {}, 0
         self.steps, self.quiet, self.likes, self.scene, self.last = dict(dry=0, step=0), False, random.sample(LIKES, 3), {}, -9        # очередной ход, просил ли не расспрашивать, увлечения на этот разговор, сценка, когда поправляли
 
@@ -228,7 +229,7 @@ class Lesson:
             if q["level"] <= pick and self.count.get(k, 0) < 2:
                 self.count[k] = self.count.get(k, 0) + 1; self.last = self.n
                 self.wait = dict(word=q["word"], kind=q["kind"], say=q["say"], tries=1, phrase=r.get("text", ""))
-                return OPEN[self.code][self.n % 3].format(w=q["word"]) + " " + q["say"] + (" " + AGAIN[self.code] if mode == "drill" else ""), mode == "drill"
+                return OPEN[self.code][self.n % 3].format(w=q.get("show", q["word"])) + " " + q["say"] + (" " + AGAIN[self.code] if mode == "drill" else ""), mode == "drill"
         return "", False
 
     def remember(self, text: str, said: str):

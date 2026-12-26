@@ -29,12 +29,10 @@ async def transcribe(http, wav, code: str, model: str | None = None) -> str:
     if by == models.AZ:
         url, h = azure("api.cognitive.microsoft.com/speechtotext/transcriptions:transcribe?api-version=2025-10-15")
         r = await http.post(url, headers=h, files={"audio": ("a.wav", b, "audio/wav"), "definition": (None, json.dumps({"locales": [code], "enhancedMode": {"enabled": True, "model": "MAI-Transcribe-2.5"}}), "application/json")})
-    elif by == models.EL:
-        r = await http.post("https://api.elevenlabs.io/v1/speech-to-text", headers=api.auth("xi-api-key", api.env("ELEVENLABS_API_KEY")), files={"file": ("a.wav", b, "audio/wav")}, data={"model_id": "scribe_v3", "language_code": code, "tag_audio_events": "false"})
     else:
         r = await http.post(api.URL + "/audio/transcriptions", headers=api.headers(), json={"model": model, "language": code, "input_audio": {"data": base64.b64encode(b).decode(), "format": "wav"}})
     if r.status_code != 200:
-        raise RuntimeError(f"Распознавание, {by or 'нет ключа'}: {r.status_code} {r.text[:200]}")
+        raise api.failed("Распознавание", by, r.status_code, r.text)
     d = r.json(); api.count(d.get("usage") if by == models.OR else {"cost": sec * models.STT[model]["usd"]})
     return (" ".join(x["text"] for x in d.get("combinedPhrases", [])) if by == models.AZ else d["text"]).strip()
 
@@ -42,6 +40,8 @@ async def transcribe(http, wav, code: str, model: str | None = None) -> str:
 async def speak(http, text: str, model: str, voice: str, rate: int = 0):
     """Озвучка потоком: (частота, кусок PCM 16 бит)."""
     by = route(model, "voice"); pace = RATE.get(rate)
+    if model != models.E4:                            # знак ударения понимает только ElevenLabs, остальные на нём спотыкаются
+        text = text.replace("\u0301", "")
     if by == models.AZ:
         url, h = azure("tts.speech.microsoft.com/cognitiveservices/v1"); t = escape(text)
         q = dict(url=url, headers=h | {"Content-Type": "application/ssml+xml", "X-Microsoft-OutputFormat": "raw-24khz-16bit-mono-pcm", "User-Agent": "lang-tutor"},
@@ -52,7 +52,7 @@ async def speak(http, text: str, model: str, voice: str, rate: int = 0):
         q = dict(url=api.URL + "/audio/speech", headers=api.headers(), json={"model": model, "voice": voice, "input": text, "response_format": "pcm"})
     async with http.stream("POST", **q) as r:
         if r.status_code != 200:
-            raise RuntimeError(f"Голос, {by or 'нет ключа'}: {r.status_code} {(await r.aread())[:200]}")
+            raise api.failed("Голос", by, r.status_code, (await r.aread()).decode(errors="replace"))
         api.count({"cost": len(text) * models.VOICE[model]["usd"]})
         ct = r.headers.get("content-type", ""); sr = int(ct.split("rate=")[1].split(";")[0]) if "rate=" in ct else SR; rest = b""
         if pace and by != models.AZ:                  # эти голоса темпа не меняют: дожидаемся предложения и растягиваем сами
@@ -78,5 +78,5 @@ async def azure_score(http, wav, text: str, code: str) -> dict:
     p = base64.b64encode(json.dumps({"ReferenceText": text, "GradingSystem": "HundredMark", "Granularity": "Phoneme", "Dimension": "Comprehensive"}).encode()).decode()
     r = await http.post(url, params={"language": LOCALE[code], "format": "detailed"}, headers=h | {"Content-Type": "audio/wav; codecs=audio/pcm; samplerate=16000", "Accept": "application/json", "Pronunciation-Assessment": p}, content=audio.wav_bytes(wav))
     if r.status_code != 200:
-        raise RuntimeError(f"Azure, произношение: {r.status_code} {r.text[:200]}")
+        raise api.failed("Оценка произношения", models.AZ, r.status_code, r.text)
     return r.json()

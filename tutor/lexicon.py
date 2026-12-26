@@ -50,27 +50,36 @@ def ending(a: str, b: str) -> bool:
     return k > 1 and bool(x and y) and x[-1] != y[-1] and (all(z[0] in "aeiouyаеиоуыэюя" for z in (x, y)) or {x, y} <= VERB)
 
 
-def accept(text: str, new: str, code: str) -> str:
-    """Берём замену, если слов столько же, а новое слово есть в словаре и почти то же, что записано. Несуществующих слов — сколько угодно,
-    существующих — одно: две замены сразу значат, что модель правит грамматику."""
-    ws, known = lang(code).words_of, words(code)
+def explain(text: str, new: str, code: str) -> tuple[str, list]:
+    """Предложенная замена → (что оставили, [(было, стало, взяли ли, почему)]). Несуществующих слов меняем сколько угодно, существующих — одно:
+    две замены сразу значат, что модель правит грамматику."""
+    ws, known = lang(code).words_of, words(code); has = lambda w: plain(w) in known
     a, b = ws(text), ws(new)
     if len(a) != len(b):
-        return text
-    ch = [(x, y) for x, y in zip(a, b) if plain(x) != plain(y) and plain(y) in known and near(x, y) and not (plain(x) in known and ending(x, y))]
-    real = sum(plain(x) in known for x, _ in ch)
-    for x, y in ch:
-        if plain(x) not in known or real == 1:
+        return text, [(text, new, False, "слов стало больше или меньше — это уже другая фраза")] if new else []
+    why = lambda x, y: "такого слова нет в словаре" if not has(y) else "слова слишком разные: это не один-два звука" if not near(x, y) else "меняется только окончание — это грамматика, а не звук" if has(x) and ending(x, y) else ""
+    ch = [(x, y, why(x, y)) for x, y in zip(a, b) if plain(x) != plain(y)]; real = sum(has(x) and not w for x, _, w in ch); out = []
+    for x, y, w in ch:
+        w = w or ("два настоящих слова сразу не меняем: похоже на правку грамматики" if has(x) and real > 1 else "")
+        out.append((x, y, not w, w or ("такого слова нет, а похожее есть" if not has(x) else "похожее слово подходит по смыслу")))
+        if not w:
             y = y[0].upper() + y[1:] if x[0].isupper() else y.lower()
             text = re.sub(rf"(?<!\w){re.escape(x)}(?!\w)", y, text, count=1)
-    return text
+    return text, out
+
+
+def accept(text: str, new: str, code: str) -> str:
+    return explain(text, new, code)[0]
+
+
+async def propose(http, text: str, code: str, model: str | None = None) -> str:
+    q = {"model": models.pick("guess", model), "messages": [{"role": "user", "content": ASK.format(t=text, s=SAMPLES[code])}], "max_tokens": 500, "reasoning": {"effort": "low"}, "usage": {"include": True}, "provider": {"sort": "latency"}}
+    d = (await http.post(api.URL + "/chat/completions", headers=api.headers(), json=q)).json(); api.count(d.get("usage"), "догадка")
+    return (d["choices"][0]["message"].get("content") or "").strip(" «»\"\n")
 
 
 async def restore(http, text: str, code: str, wait: float = WAIT, model: str | None = None) -> str:
-    q = {"model": models.pick("guess", model), "messages": [{"role": "user", "content": ASK.format(t=text, s=SAMPLES[code])}], "max_tokens": 500, "reasoning": {"effort": "low"}, "usage": {"include": True}, "provider": {"sort": "latency"}}
     try:
-        r = await asyncio.wait_for(http.post(api.URL + "/chat/completions", headers=api.headers(), json=q), wait)
-        d = r.json(); api.count(d.get("usage"))
-        return accept(text, (d["choices"][0]["message"].get("content") or "").strip(" «»\"\n"), code)
+        return accept(text, await asyncio.wait_for(propose(http, text, code, model), wait), code)
     except Exception:                                 # опоздала или не ответила — обойдёмся без догадки
         return text
