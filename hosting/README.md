@@ -14,6 +14,12 @@
 
 ## По шагам, с ПК
 
+0. **Комплект слоёв.** Пока выпуск `kit-v2` не опубликован на GitHub, сайт получит только русский и чешский. Файл `kit-v2.zip` собирает `uv run python tools/fetch.py --pack`, публикует его команда:
+
+   ```powershell
+   gh release create kit-v2 out/kit-v2.zip --title "Комплект для запуска, пять языков" --notes "Слои поверх PhoneticXEUS (CC BY-NC-SA), FLEURS (CC BY 4.0), ukrainian-word-stress (MIT). Записи экзамена прочитали нейроголоса."
+   ```
+
 1. **Адрес.** Из корня проекта, сначала с `-DryRun`:
 
    ```powershell

@@ -3,25 +3,31 @@
 python tools/fetch.py           — для работы и проверок, 2,8 ГБ: модель слуха, обученные слои, экзаменационные записи, словари, немного речи носителей, библиотеки страницы
 python tools/fetch.py --train   — ещё 10 ГБ речи носителей, чтобы обучать слои заново
 python tools/fetch.py --models  — только модели и словари, --page — только библиотеки страницы: это нужно сайту
-python tools/fetch.py --pack    — собрать новый комплект из обученного здесь: out/kit.zip и его контрольная сумма
+python tools/fetch.py --pack    — собрать новый комплект из обученного здесь и показать его контрольную сумму
 """
-import hashlib, json, re, sys, tarfile, urllib.request, zipfile
+import hashlib, json, re, sys, tarfile, urllib.error, urllib.request, zipfile
 from pathlib import Path
 R = Path(__file__).resolve().parent.parent; HF = "https://huggingface.co"
-KIT = "https://github.com/closeup24/lang-tutor/releases/download/kit-v1/kit-v1.zip", "65a3ca26ba4b50fbd71830b990a1202aa83352494b79ab065ba52375b8a18ef5"      # обученные слои и записи экзамена
+# обученные слои и записи экзамена: выпуск на GitHub, контрольная сумма, языки. Файл можно и положить в out/ самому
+KITS = (("kit-v2", "7b97f6e3075d0fe7aa575ea19705e713da932dbf761c52c677f34ccf22bb8b20", ("ru", "uk", "cs", "en", "es")),
+        ("kit-v1", "65a3ca26ba4b50fbd71830b990a1202aa83352494b79ab065ba52375b8a18ef5", ("ru", "cs")))
 def get(u, p):
     p = R / p
     if not p.exists(): p.parent.mkdir(parents=True, exist_ok=True); print(p.relative_to(R), flush=True); t = p.with_suffix(p.suffix + ".part"); urllib.request.urlretrieve(u, t); t.replace(p)
     return p
 def kit():
-    if all((R / f"models/{c}_limits.json").exists() for c in ("ru", "uk", "cs", "en", "es")): return
-    z = get(KIT[0], "out/kit.zip")
-    if hashlib.sha256(z.read_bytes()).hexdigest() != KIT[1]: z.unlink(); raise SystemExit("Комплект повреждён: контрольная сумма не сошлась")
-    zipfile.ZipFile(z).extractall(R); z.unlink()
-def pack():
-    z = R / "out/kit.zip"
+    for name, sha, langs in KITS:
+        if all((R / f"models/{c}_limits.json").exists() for c in langs): return
+        try: z = get(f"https://github.com/closeup24/lang-tutor/releases/download/{name}/{name}.zip", f"out/{name}.zip")
+        except urllib.error.HTTPError as e: print(f"{name} ещё не опубликован ({e.code}). Без него языки: {', '.join(KITS[-1][2])}"); continue
+        if hashlib.sha256(z.read_bytes()).hexdigest() != sha: z.unlink(); raise SystemExit("Комплект повреждён: контрольная сумма не сошлась")
+        zipfile.ZipFile(z).extractall(R); return z.unlink()
+def pack():     # собрать новый комплект: uv run python tools/fetch.py --pack
+    sys.path[:0] = [str(R), str(R / "lab")]; from cases import VOICES, cases, path; from pseudo import PLAN, items
+    W = {path(*v, s[k]) for c in VOICES for v in VOICES[c] for s in cases(c, v) for k in (1, 2)} | {path(*v, s) for c in PLAN for part in PLAN[c] for v, s, _ in items(c, part)}      # только синтез: комплект лежит в открытом доступе
+    z = R / f"out/{KITS[0][0]}.zip"
     with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as k:
-        for f in sorted([*(R / "models").glob("*_*.*"), *(R / "data/errors").glob("*.wav")]): k.write(f, f.relative_to(R))
+        for f in sorted([*(R / "models").glob("*_*.*"), *(f for f in W if f.exists())]): k.write(f, f.relative_to(R))
     print(z, f"{z.stat().st_size / 1e6:.0f} МБ", hashlib.sha256(z.read_bytes()).hexdigest())
 def page():     # библиотеки и шрифты страницы (OFL); нет шрифтов — страница возьмёт системные
     for n, v, F in (("@ricky0123/vad-web", "0.0.31", ("bundle.min.js", "vad.worklet.bundle.min.js", "silero_vad_v6.onnx")), ("onnxruntime-web", "1.31.1", ("ort.wasm.min.js", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"))):
