@@ -8,7 +8,7 @@ from report import save
 from tutor import OUT, assess, audio, coach, lexicon, models, speech
 c = sys.argv[1]
 async def main():
-    J = [(s, v, k) for v in VOICES[c] for s in cases(c, v) for k in (1, 2) if len(s) < 7]; gate = asyncio.Semaphore(4)
+    J = [(s, v, k) for v in VOICES[c] for s in cases(c, v) for k in (1, 2) if len(s) < 7]; gate = asyncio.Semaphore(4); few = asyncio.Semaphore(10)
     async with httpx.AsyncClient(timeout=60) as h:
         async def one(j):
             p = path(*j[1], j[0][j[2]])
@@ -19,7 +19,7 @@ async def main():
                     except RuntimeError as e:
                         if "подожди" not in str(e) or k == 7: raise
                         await asyncio.sleep(8 + 4 * k)
-                return j, p, t, await lexicon.restore(h, t, c)
+            async with few: return j, p, t, await lexicon.restore(h, t, c)
         return await asyncio.gather(*map(one, J))
 F = OUT / f"heard_{c}_{models.BEST['stt'].split('/')[1]}.json"; TEXT = json.loads(F.read_text(encoding="utf8")) if F.exists() else {}      # распознанное лежит в кеше: повторный экзамен проверяет только догадку и разбор
 try: R = asyncio.run(main())

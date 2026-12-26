@@ -38,7 +38,7 @@ TALK = {
     "anthropic/claude-haiku-5.5": m("Claude Haiku 5.5", (1e-7, 5e-7), "по-чешски ошибается"),
 }
 GUESS = {
-    "deepseek/deepseek-v4.1-flash-1214": m("DeepSeek V4.1 Flash", (2e-8, 1e-7), "угадывает чаще всех и почти не портит верных фраз"),
+    "deepseek/deepseek-v4.1-flash-1214": m("DeepSeek V4.1 Flash", (2e-8, 1e-7), "угадывает не реже других и почти не портит верных фраз"),
     "openai/gpt-6-luna": m("GPT-6 Luna", (1e-7, 5e-7), "угадывает почти так же, но половина ответов опаздывает"),
     "google/gemini-3.5-flash-lite": m("Gemini 3.5 Flash Lite", (3e-7, 2.5e-6), "быстрая и дешёвая, но портит верные чешские слова"),
 }
