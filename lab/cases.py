@@ -6,7 +6,7 @@ import hashlib, sys
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np, soxr
 from tutor import DATA, api, audio
-DIR = DATA / "errors"; DIR.mkdir(parents=True, exist_ok=True)
+DIR = DATA / "errors"
 SETS = {"cs": """краткий вместо долгого|Mám rád černou kávu.|Mam rád černou kávu.|Mám|1|a
 краткий вместо долгого|Chci být doma.|Chci byt doma.|být|1|ɪ
 краткий вместо долгого|Prosím vás, kolik to stojí?|Prosim vás, kolik to stojí?|Prosím|4|ɪ
@@ -96,7 +96,7 @@ def get(a):
     m, v, t = a; p = path(*a)
     if not p.exists():
         d, sr = api.speak(t, m, v); x = np.frombuffer(d[:len(d) // 2 * 2], np.int16).astype(np.float32) / 32768
-        p.write_bytes(audio.wav_bytes(soxr.resample(x, sr, 16000) if sr != 16000 else x))
+        DIR.mkdir(parents=True, exist_ok=True); p.write_bytes(audio.wav_bytes(soxr.resample(x, sr, 16000) if sr != 16000 else x))
     return p
 def fetch(J):
     bad = []

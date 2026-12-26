@@ -163,6 +163,16 @@ def _nth(L, w, k):
     return f"[{spell([('ˈ' if i == at[k - 1] else '') + p.lstrip('ˈ') for i, p in enumerate(ps)], L.VOWELS)}]"
 
 
+# Служебные слова в живой речи глотают и носители: «что», «тебе», «jsem» звучат короче и тусклее, чем в словаре. Ошибка звука в них весит меньше.
+LITTLE = {c: set(w.split()) for c, w in dict(
+    ru="а и но да же ли бы не ни в во на с со к ко о об у за из от до по под над при про для без через между перед что чтобы как так это эта этот эти этого то та тот те того там тут вот уж уже ещё еще если или когда где он она оно они его её ее ему ей их им я мне меня мной мы нас нам ты тебе тебя тобой вы вас вам себе себя был была было были есть будет может только тоже даже ну всё все",
+    uk="а і й та але же ж би б не ні в у на з із зі до по під над при про для без через між перед що щоб як так це ця цей ці цього то той там тут ось вже уже ще якщо або чи коли де він вона воно вони його її йому їй їх їм я мені мене мною ми нас нам ти тобі тебе тобою ви вас вам собі себе був була було були є буде може тільки теж навіть ну все всі",
+    cs="a i ale že by bych bys ne v ve na s se si k ke o u z ze do po pod nad při pro bez přes mezi před co aby jak tak to ta ten ty toho tam tu už ještě jestli nebo když kde on ona ono oni ho jeho mu jí jim já mi mě mně mnou my nás nám ty ti tě tobě vy vás vám sobě sebe jsem jsi je jsme jste jsou byl byla bylo byli bude může jen taky no",
+    en="a an the and or but if of to in on at for from with by as is am are was were be been do does did have has had can could will would should i you he she it we they me him her us them my your his its our their that this there not so just than then some",
+    es="a al de del en con por para sin y e o u pero que si no se me te le lo la los las les nos os el un una unos unas mi tu su es son era fue ha he has hay está ya muy más como cuando donde esto eso").items()}
+EASE = 20                                              # на сколько баллов снисходительнее
+
+
 def issues(r, code) -> list[dict]:
     """Разбор → пометки по словам: что сказать на экране (text, tip) и вслух (say). Сначала самые важные."""
     L, out = lang(code), []
@@ -171,8 +181,9 @@ def issues(r, code) -> list[dict]:
     for i, w in enumerate(r["words"]):
         def add(kind, x, text, tip, say, weight):
             red = x["verdict"] == "error"             # level — с какой ступени придирчивости эту ошибку замечаем
-            level = next((k for k, p in enumerate(PICK) if x["bad"] >= p), 3)
-            out.append(dict(word=w["text"], i=i, kind=kind, red=red, want=x["want"], heard=x["heard"], bad=x["bad"], level=level, text=text, tip=tip, say=say, rank=red * 100 + weight + min(x["score"], 20)))
+            bad = max(1, x["bad"] - EASE) if kind != "stress" and w["text"].lower() in LITTLE[code] else x["bad"]
+            level = next((k for k, p in enumerate(PICK) if bad >= p), 3)
+            out.append(dict(word=w["text"], i=i, kind=kind, red=red, want=x["want"], heard=x["heard"], bad=bad, level=level, text=text, tip=tip, say=say, rank=red * 100 + weight + min(x["score"], 20)))
         if s := w["stress"]:
             n = sum(p["want"] in L.VOWELS for p in w["phones"]); names, say = STRESS[code]; show = _nth(L, w, s["want"])
             add("stress", s, f"ударение: нужно {show}, прозвучало {_nth(L, w, s['heard'])}", "ударный слог длиннее и чётче, остальные короче", say.format(names[-1] if s["want"] == n and n > 2 else names[s["want"] - 1]), 30); out[-1]["show"] = show if show[0] != "[" else w["text"]
