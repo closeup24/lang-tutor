@@ -1,6 +1,7 @@
 """Синтез из фонем: «звук + длительность + высота» → голос MBROLA (чешские cz2 — мужской, cz1 — женский).
 
-Нужен для проверок без человека: точно знаем, что и какой длины прозвучало. Работает в контейнере lt-mbrola (tools/mbrola).
+Нужен только проверкам без человека (lab/feats.py, lab/roundtrip.py): точно знаем, что и какой длины прозвучало. Контейнер запускаем сами:
+docker build -t lang-tutor-mbrola tools/mbrola; docker run -d --name lt-mbrola lang-tutor-mbrola sleep infinity
 """
 import subprocess
 
