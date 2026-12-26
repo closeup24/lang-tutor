@@ -171,7 +171,7 @@ LITTLE = {c: set(w.split()) for c, w in dict(
     en="a an the and or but if of to in on at for from with by as is am are was were be been do does did have has had can could will would should i you he she it we they me him her us them my your his its our their that this there not so just than then some",
     es="a al de del en con por para sin y e o u pero que si no se me te le lo la los las les nos os el un una unos unas mi tu su es son era fue ha he has hay está ya muy más como cuando donde esto eso").items()}
 EASE = 20                                              # на сколько баллов снисходительнее; подобрано вместе с PICK на живой речи: lab/calm.py
-EXTRA = {"uk": 8}                                      # слух языка слабее — ещё снисходительнее, чтобы ступень задевала носителей не чаще, чем в русском: lab/natives.py
+EXTRA = {"uk": 8}                                      # слух языка слабее — ещё снисходительнее: на «обычно» носителю правят 4,3% слов вместо 8% (в русском 3%): lab/natives.py
 
 
 def issues(r, code) -> list[dict]:

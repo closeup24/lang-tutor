@@ -5,7 +5,7 @@ sys.path.insert(0, "lab")
 from cases import E, get
 from report import save
 from tutor import audio, lang, lexicon, ready
-WHAT = {"ru": ("Собака громко лает.", "Сопака громко лает."), "cs": ("Praha je krásná.", "Praga je krásná."), "uk": ("Відчини, будь ласка, двері.", "Відчини, будь ласка, твері."), "en": ("I think it's cold.", "I sink it's cold."), "es": ("Tengo un perro negro.", "Tengo un pero negro.")}
+WHAT = {"ru": ("Собака громко лает.", "Сопака громко лает."), "cs": ("Praha je krásná.", "Praga je krásná."), "uk": ("Собака голосно гавкає.", "Сопака голосно гавкає."), "en": ("I think it's cold.", "I sink it's cold."), "es": ("Tengo un perro negro.", "Tengo un pero negro.")}
 
 
 async def main():
