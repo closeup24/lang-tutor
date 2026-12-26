@@ -15,7 +15,8 @@ VOWELS = set(STRESSED.values()) | set(WEAK.values())
 HARD = ["p", "b", "t", "d", "k", "ɡ", "ɦ", "f", "v", "s", "z", "ʃ", "ʒ", "x", "ts", "dz", "tʃ", "dʒ", "r", "l", "m", "n", "j"]
 SOFT = ["tʲ", "dʲ", "sʲ", "zʲ", "tsʲ", "rʲ", "lʲ", "nʲ"]
 PHONES = list(STRESSED.values()) + list(WEAK.values()) + HARD + SOFT
-FOLD, PAIR, LONG, SHORT, ASK, STRESS = {"dzʲ": "zʲ"}, {}, [], [], {}, True
+FOLD, PAIR, LONG, SHORT, STRESS = {"dzʲ": "zʲ"}, {}, [], [], True
+ASK = {"ɦ": ("ɡ", "ɡɢ", "ɦɣhʁx")}                      # «г» вместо «ґ» судит исходная модель: «ґ» в речи носителей почти нет, учиться слою не на чем
 SOFT_OF = {h: h + "ʲ" for h in HARD if h + "ʲ" in SOFT} | {"dz": "dzʲ"}
 HARD_OF = {b: a for a, b in SOFT_OF.items()}
 _CONS = dict(zip("бвгґджзйклмнпрстфхцчш", ["b", "v", "ɦ", "ɡ", "d", "ʒ", "z", "j", "k", "l", "m", "n", "p", "r", "s", "t", "f", "x", "ts", "tʃ", "ʃ"]))
@@ -160,8 +161,11 @@ def allowed(words, w, i) -> set:
         if nxt in VOWELS or prev in VOWELS or prev == "j" and last:
             ok.add("∅")
         return ok
-    if p in _VOICING and (last or len(ps) == 1 or nxt in _VOICELESS):
+    after = nxt if not last else next((x[0] for x in words[w + 1:w + 2] if x), None)
+    if p in _VOICING and (len(ps) == 1 or after in _VOICELESS):      # «дуп», «сат» — ошибка: в конце слова звонкий остаётся звонким, у носителей — в 60 случаях из 61
         ok.add(_VOICING[p])
+    if p == "l":
+        ok.add("v")                                   # беглое «близько» с почти губным «л» — у носителей в каждом шестом
     if nxt in SOFT or nxt == "i" or nxt == "ˈi" or len(ps) == 1:
         ok |= {SOFT_OF.get(p, p), HARD_OF.get(p, p)}
     if p in ("rʲ", "tsʲ") and last:

@@ -171,6 +171,7 @@ LITTLE = {c: set(w.split()) for c, w in dict(
     en="a an the and or but if of to in on at for from with by as is am are was were be been do does did have has had can could will would should i you he she it we they me him her us them my your his its our their that this there not so just than then some",
     es="a al de del en con por para sin y e o u pero que si no se me te le lo la los las les nos os el un una unos unas mi tu su es son era fue ha he has hay está ya muy más como cuando donde esto eso").items()}
 EASE = 20                                              # на сколько баллов снисходительнее; подобрано вместе с PICK на живой речи: lab/calm.py
+EXTRA = {"uk": 8}                                      # слух языка слабее — ещё снисходительнее, чтобы ступень задевала носителей не чаще, чем в русском: lab/natives.py
 
 
 def issues(r, code) -> list[dict]:
@@ -181,7 +182,7 @@ def issues(r, code) -> list[dict]:
     for i, w in enumerate(r["words"]):
         def add(kind, x, text, tip, say, weight):
             red = x["verdict"] == "error"             # level — с какой ступени придирчивости эту ошибку замечаем
-            bad = max(1, x["bad"] - EASE) if kind != "stress" and w["text"].lower() in LITTLE[code] else x["bad"]
+            bad = x["bad"] if kind == "stress" else max(1, x["bad"] - EXTRA.get(code, 0) - EASE * (w["text"].lower() in LITTLE[code]))
             level = next((k for k, p in enumerate(PICK) if bad >= p), 3)
             out.append(dict(word=w["text"], i=i, kind=kind, red=red, want=x["want"], heard=x["heard"], bad=bad, level=level, text=text, tip=tip, say=say, rank=red * 100 + weight + min(x["score"], 20)))
         if s := w["stress"]:

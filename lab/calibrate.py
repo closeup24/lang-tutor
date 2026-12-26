@@ -27,7 +27,7 @@ out = dict(th=dict(warn=max(0, qu(worst, .97)), err=qu(worst, .99), skip=max(0, 
 if L.STRESS:
     out["th"] |= dict(stress=max(0, qu(SW, .97)), stress_err=qu(SW, .99)); S = np.array(SP)
     print(f"ударение: слов у носителей {len(SW)}, другой слог вероятнее у {np.mean(np.array(SW) > 0):.1%}; в бессмысленных словах — у {np.mean(S > 0):.1%} из {len(S)}")
-    save(c, "stress", dict(natives=round(100 * float(np.mean(np.array(SW) <= 0)), 1), words=len(SW), pseudo=round(100 * float(np.mean(S <= 0)), 1)))
+    save(c, "stress", dict(natives=round(100 * float(np.mean(np.array(SW) <= 0)), 1), words=len(SW), pseudo=round(100 * float(np.mean(S <= 0)), 1) if len(S) else None))
 if X:                                                                         # измеритель долготы: логистическая регрессия
     X, Y, G, Kd = np.array(X, float), np.array(Y, float), np.array(G), np.array(Kd); m, s = X.mean(0), X.std(0) + 1e-9; X = np.c_[(X - m) / s, np.ones(len(X))]
     def fit(x, y):

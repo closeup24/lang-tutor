@@ -702,9 +702,101 @@
     10.1
    ]
   },
+  "exam": {
+   "kinds": {
+    "аканье": {
+     "caught": 57,
+     "n": 7,
+     "named": 57,
+     "word": 100
+    },
+    "г": {
+     "caught": 80,
+     "n": 5,
+     "named": 80,
+     "word": 80
+    },
+    "звонкость": {
+     "caught": 50,
+     "n": 2,
+     "named": 50,
+     "word": 50
+    },
+    "и и і": {
+     "caught": 92,
+     "n": 12,
+     "named": 83,
+     "word": 92
+    },
+    "твёрдый и мягкий": {
+     "caught": 80,
+     "n": 10,
+     "named": 70,
+     "word": 90
+    },
+    "шипящие": {
+     "caught": 100,
+     "n": 6,
+     "named": 100,
+     "word": 100
+    }
+   },
+   "picks": [
+    [
+     38,
+     2
+    ],
+    [
+     57,
+     5
+    ],
+    [
+     69,
+     5
+    ],
+    [
+     90,
+     29
+    ]
+   ],
+   "total": {
+    "all": [
+     70,
+     70
+    ],
+    "caught": 81,
+    "falsered": 12,
+    "n": 42,
+    "nag": 3.3,
+    "named": 76,
+    "word": 90
+   },
+   "voices": {
+    "Kore": {
+     "falsered": 33,
+     "n": 9,
+     "word": 78
+    },
+    "Puck": {
+     "falsered": 9,
+     "n": 11,
+     "word": 82
+    },
+    "george": {
+     "falsered": 0,
+     "n": 11,
+     "word": 100
+    },
+    "sarah": {
+     "falsered": 9,
+     "n": 11,
+     "word": 100
+    }
+   }
+  },
   "stress": {
    "natives": 95.4,
-   "pseudo": NaN,
+   "pseudo": null,
    "words": 1305
   }
  }
