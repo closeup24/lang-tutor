@@ -69,7 +69,7 @@ async def recognise(http, text: str) -> dict:
     d, sure = find(text)
     if sure or not NET.search(text) or len(text.split()) > 18:
         return d if sure else {}
-    q = {"model": MODEL, "messages": [{"role": "user", "content": ASK.format(t=text)}], "max_tokens": 500, "reasoning": {"effort": "low"}, "usage": {"include": True}, "provider": {"sort": "latency"}, **api.PLAIN}
+    q = {"model": MODEL, "messages": [{"role": "user", "content": ASK.format(t=text)}], "max_tokens": 500, "reasoning": {"effort": "low"}, "usage": {"include": True}, **api.terms(MODEL)}
     try:
         r = (await asyncio.wait_for(http.post(api.URL + "/chat/completions", headers=api.headers(), json=q), WAIT)).json(); api.count(r.get("usage"))
         k = KEYS.get((r["choices"][0]["message"].get("content") or "").lower().strip(" .«»\"\n"), {})

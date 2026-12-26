@@ -190,7 +190,7 @@ async def h_turn(req):
         """Ответ модели по предложениям в очередь; в конце — (перевод, None)."""
         full = ""; spoken = 0
         try:
-            async for x in api.reply(HTTP, [model, models.SPARE], msgs):
+            async for x in api.reply(HTTP, [model, models.SPARE], msgs, dear=lambda e: job(send(t="error", text=str(e)))):
                 mark("собеседник"); full += x; talk = full.split("#")[0].replace(coach.EXIT, "")
                 while m := CUT.search(talk, spoken):
                     await out.put(talk[spoken:m.start()]); spoken = m.end()

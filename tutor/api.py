@@ -49,6 +49,8 @@ def headers():
 
 def failed(what: str, who: str | None, status: int, text: str) -> RuntimeError:
     """Отказ сервиса человеческими словами: что случилось и что сделать."""
+    if status == 404 and "max price" in text:
+        return TooDear(f"{what}: модель подорожала выше потолка, отвечает запасная. Сверь цены: python -m tutor.models")
     say = {401: "ключ не подошёл", 402: "на счету кончились деньги" + (" — пополни: openrouter.ai/settings/credits" if who == "OpenRouter" else ""), 403: "ключу не хватает прав", 429: "слишком много запросов, подожди минуту"}.get(status)
     return RuntimeError(f"{what}, {who or 'нет ключа'}: {say or f'сбой {status}. {text[:200]}'}")
 
@@ -68,7 +70,6 @@ def _ledger():
             f.write(json.dumps(dict(at=time.strftime("%Y-%m-%d %H:%M"), what=" ".join(map(os.path.basename, sys.argv[:3])), usd=round(spent["usd"], 5), calls=spent["calls"]), ensure_ascii=False) + "\n")
 
 
-PLAIN = {"service_tier": "default"}                    # иначе среди «быстрых» поставщиков попадаются приоритетные — вчетверо дороже
 _c = httpx.Client(timeout=90, http2=False, limits=httpx.Limits(max_connections=40))
 
 
@@ -105,8 +106,15 @@ def speak(text: str, model: str, voice: str | None, **kw) -> tuple[bytes, int]:
     return r.content, int(ct.split("rate=")[1].split(";")[0]) if "rate=" in ct else 24000
 
 
+def terms(model: str) -> dict:
+    """Кому OpenRouter может отдать запрос: только обычный тариф, не дороже потолка из models.py, среди таких — кто быстрее."""
+    from . import models
+    v = models.TALK.get(model) or models.GUESS.get(model); cap = v and v.get("cap", v["usd"])
+    return {"service_tier": "default", "provider": {"sort": "latency"} | ({"max_price": {"prompt": round(cap[0] * 1e6, 4), "completion": round(cap[1] * 1e6, 4)}} if cap else {})}
+
+
 def chat(model: str, messages: list, **kw) -> dict:
-    d = post("/chat/completions", {"model": model, "messages": messages, "usage": {"include": True}, **PLAIN, **kw}).json(); count(d.get("usage"))
+    d = post("/chat/completions", {"model": model, "messages": messages, "usage": {"include": True}, **terms(model), **kw}).json(); count(d.get("usage"))
     return d
 
 
@@ -118,12 +126,16 @@ def cached(model: str, messages: list) -> list:
     return [m | {"content": [{"type": "text", "text": m["content"], "cache_control": {"type": "ephemeral"}}]} if i in mark else m for i, m in enumerate(messages)]
 
 
-async def reply(http, models: list[str], messages: list, wait: float = 4):
+class TooDear(RuntimeError):
+    """Все поставщики модели дороже нашего потолка."""
+
+
+async def reply(http, models: list[str], messages: list, wait: float = 4, dear=lambda e: None):
     """Ответ собеседника по кусочкам. Модель молчит дольше wait секунд, ответила пустотой или ошибкой — сразу спрашиваем следующую."""
     said, err = False, None
     for m in models:
         try:
-            async with asyncio.timeout(wait) as limit, http.stream("POST", URL + "/chat/completions", headers=headers(), json={"model": m, "messages": cached(m, messages), "stream": True, "reasoning": {"effort": "low"}, "max_tokens": 700, "usage": {"include": True}, "provider": {"sort": "latency"}, **PLAIN}) as g:
+            async with asyncio.timeout(wait) as limit, http.stream("POST", URL + "/chat/completions", headers=headers(), json={"model": m, "messages": cached(m, messages), "stream": True, "reasoning": {"effort": "low"}, "max_tokens": 700, "usage": {"include": True}, **terms(m)}) as g:
                 if g.status_code != 200:
                     raise failed("Собеседник", "OpenRouter", g.status_code, (await g.aread()).decode(errors="replace"))
                 async for l in g.aiter_lines():
@@ -139,6 +151,8 @@ async def reply(http, models: list[str], messages: list, wait: float = 4):
                         yield x
         except (RuntimeError, TimeoutError, httpx.HTTPError) as e:
             err = e
+            if isinstance(e, TooDear):
+                dear(e)
         if said:                                      # начатый ответ другой моделью не продолжаем
             return
     raise err if isinstance(err, RuntimeError) else RuntimeError(f"Собеседник не ответил: {'слишком долго молчит' if isinstance(err, TimeoutError) else err or 'пустой ответ'}")

@@ -20,7 +20,7 @@ D = json.load(open(F, encoding="utf8")); norm = lambda t: lexicon.plain(re.sub(r
 bad = sorted({(s[1], t) for s, k, t in D if k == 2 and norm(t) != norm(s[1])}); clean = sorted({t for s, k, t in D if k == 1 and norm(t) == norm(s[1])}) + [t for _, t, *_ in fleurs(c, "dev", hi=9)][:40] + ODD[c]
 def ask(m, t):
     t0 = time.time()
-    try: d = api.chat(m, [{"role": "user", "content": lexicon.ASK.format(t=t, s=lexicon.SAMPLES[c])}], max_tokens=500, reasoning={"effort": "low"}, provider={"sort": "latency"})
+    try: d = api.chat(m, [{"role": "user", "content": lexicon.ASK.format(t=t, s=lexicon.SAMPLES[c])}], max_tokens=500, reasoning={"effort": "low"})
     except Exception: return t, 9
     return lexicon.accept(t, (d["choices"][0]["message"].get("content") or "").strip(" «»\"\n"), c), time.time() - t0
 async def live(T):

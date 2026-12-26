@@ -34,7 +34,7 @@ VOICE = {"ru": "ru-RU-Harper:MAI-Voice-2.1-Flash", "cs": "cs-CZ-Harper:MAI-Voice
 async def ask(h, model, msgs, **kw):
     for k in range(4):
         try:
-            r = await h.post(api.URL + "/chat/completions", headers=api.headers(), json={"model": model, "messages": msgs, "usage": {"include": True}, "reasoning": {"effort": "low"}, "max_tokens": 3000, **api.PLAIN} | kw); d = r.json(); api.count(d.get("usage"), model)
+            r = await h.post(api.URL + "/chat/completions", headers=api.headers(), json={"model": model, "messages": msgs, "usage": {"include": True}, "reasoning": {"effort": "low"}, "max_tokens": 3000, **api.terms(model)} | kw); d = r.json(); api.count(d.get("usage"), model)
             if x := (d["choices"][0]["message"].get("content") or "").strip(): return x
         except (httpx.HTTPError, KeyError, ValueError): await asyncio.sleep(1 + k)
     raise RuntimeError(f"{model} не отвечает")

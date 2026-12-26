@@ -75,7 +75,8 @@ def accept(text: str, new: str, code: str) -> str:
 
 
 async def propose(http, text: str, code: str, model: str | None = None) -> str:
-    q = {"model": models.pick("guess", model), "messages": [{"role": "user", "content": ASK.format(t=text, s=SAMPLES[code])}], "max_tokens": 500, "reasoning": {"effort": "low"}, "usage": {"include": True}, "provider": {"sort": "latency"}, **api.PLAIN}
+    model = models.pick("guess", model)
+    q = {"model": model, "messages": [{"role": "user", "content": ASK.format(t=text, s=SAMPLES[code])}], "max_tokens": 500, "reasoning": {"effort": "low"}, "usage": {"include": True}, **api.terms(model)}
     r = await http.post(api.URL + "/chat/completions", headers=api.headers(), json=q)
     if r.status_code != 200:
         raise api.failed("Догадка", models.OR, r.status_code, r.text)

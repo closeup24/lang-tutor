@@ -27,18 +27,19 @@ STT = {
     "nvidia/parakeet-tdt-0.6b-v3": m("Parakeet v3", 1.66667e-5, "самая дешёвая; по-русски отличная, в чешском ошибается в каждом девятом слове"),
     "x-ai/grok-stt-2.0": m("Grok STT 2.0", 2.77778e-5, "самая быстрая, по-чешски слабее"),
 }
+DS = (1.5e-7, 6e-7)                                   # DeepSeek раздают десятки поставщиков: usd — цена самого дешёвого, cap — потолок, цена у самого DeepSeek
 TALK = {
     "anthropic/claude-sonnet-5.6": m("Claude Sonnet 5.6", (2e-6, 1e-5), "живее всех в обоих языках"),
     "openai/gpt-6.2-sol": m("GPT-6.2 Sol", (2e-6, 1e-5), "отвечает быстрее, но суше"),
     "google/gemini-3.8-flash": m("Gemini 3.8 Flash", (7.5e-7, 3.75e-6), "ровная середина"),
-    "deepseek/deepseek-v4.1-flash-1214": m("DeepSeek V4.1 Flash", (2e-8, 1e-7), "самая быстрая; иногда выдумывает о себе"),
+    "deepseek/deepseek-v4.1-flash-1214": m("DeepSeek V4.1 Flash", (2e-8, 1e-7), "самая быстрая; иногда выдумывает о себе и часто забывает перевод с чешского", cap=DS),
     "openai/gpt-6-luna": m("GPT-6 Luna", (1e-7, 5e-7), "хороша по-русски, по-чешски скучнее"),
     "openai/gpt-6.1-terra": m("GPT-6.1 Terra", (1e-6, 5e-6), "за свою цену слабовата"),
     "google/gemini-3.5-flash-lite": m("Gemini 3.5 Flash Lite", (3e-7, 2.5e-6), "запасная: отвечает, когда выбранная молчит"),
     "anthropic/claude-haiku-5.5": m("Claude Haiku 5.5", (1e-7, 5e-7), "по-чешски ошибается"),
 }
 GUESS = {
-    "deepseek/deepseek-v4.1-flash-1214": m("DeepSeek V4.1 Flash", (2e-8, 1e-7), "угадывает не реже других и почти не портит верных фраз"),
+    "deepseek/deepseek-v4.1-flash-1214": m("DeepSeek V4.1 Flash", (2e-8, 1e-7), "угадывает не реже других и почти не портит верных фраз", cap=DS),
     "openai/gpt-6-luna": m("GPT-6 Luna", (1e-7, 5e-7), "угадывает почти так же, но половина ответов опаздывает"),
     "google/gemini-3.5-flash-lite": m("Gemini 3.5 Flash Lite", (3e-7, 2.5e-6), "быстрая и дешёвая, но портит верные чешские слова"),
 }

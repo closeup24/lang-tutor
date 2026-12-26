@@ -153,6 +153,16 @@ def test_models_page(monkeypatch):
     assert not any(m["need"] for m in p["stages"]["stt"]); keys.clear(); assert all("OPENROUTER_API_KEY" in m["need"] for m in models.page({})["stages"]["talk"])
 
 
+def test_never_dear():
+    """Любой запрос к текстовой модели — обычный тариф и потолок цены; у моделей с одной ценой потолок равен ей."""
+    from tutor import models
+    for m in [*models.TALK, *models.GUESS]:
+        t = api.terms(m); v = models.TALK.get(m) or models.GUESS[m]; p = t["provider"]["max_price"]
+        assert t["service_tier"] == "default" and (p["prompt"], p["completion"]) == pytest.approx(tuple(1e6 * x for x in v.get("cap", v["usd"])))
+    src = "".join(open(f, encoding="utf8").read() for f in ("tutor/api.py", "tutor/lexicon.py", "tutor/commands.py", "lab/dialog.py")); assert src.count('/chat/completions"') == src.count("**terms(") + src.count("**api.terms(") == 5
+    assert isinstance(api.failed("Собеседник", "OpenRouter", 404, "No endpoints found that satisfy the max price for this request"), api.TooDear)
+
+
 def test_failure_in_plain_words():
     assert "кончились деньги" in str(api.failed("Голос", "OpenRouter", 402, "{…}")) and "ключ не подошёл" in str(api.failed("Голос", "Azure", 401, ""))
 
