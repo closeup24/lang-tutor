@@ -30,3 +30,5 @@ if __name__ == "__main__":
         if not f.exists(): f.write_text("\n".join(sorted({l.split("\t")[0].lower().replace("ё", "е") for l in open(d, encoding="utf8")})), encoding="utf8")
     for n, v, F in (("@ricky0123/vad-web", "0.0.31", ("bundle.min.js", "vad.worklet.bundle.min.js", "silero_vad_v6.onnx")), ("onnxruntime-web", "1.31.1", ("ort.wasm.min.js", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"))):
         for f in F: get(f"https://cdn.jsdelivr.net/npm/{n}@{v}/dist/{f}", f"web/vendor/{f}")
+    for n in ("sofia-sans-semi-condensed", "literata"):                    # шрифты страницы (OFL); нет их — страница возьмёт системные
+        for x in ("latin", "latin-ext", "cyrillic"): get(f"https://cdn.jsdelivr.net/npm/@fontsource-variable/{n}@6.0.0/files/{n}-{x}-wght-normal.woff2", f"web/vendor/{n}-{x}.woff2")

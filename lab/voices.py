@@ -1,4 +1,4 @@
-"""Голос для репетитора: верно ли ставит ударения, чисто ли произносит, когда начинает говорить, сколько стоит.   python lab/voices.py [начало названия …]
+"""Голос для репетитора: верно ли ставит ударения, чисто ли произносит, когда начинает говорить, сколько стоит.   python lab/voices.py ru [начало названия …]
 
 Читают фразы носителей, слушает наш разбор. Доля пометок на звуках у самих носителей — около 1%: заметно больше значит акцент или невнятность."""
 import json, random, sys, time
@@ -8,14 +8,14 @@ import httpx, numpy as np, soxr
 from cases import E, path
 from exam import layers
 from feats import fleurs
-from report import F, save
+from report import F, model, save
 from tutor import api, assess, audio
-N, ONLY = 16, tuple(sys.argv[1:])
-V = {"MAI Voice 2.1 Flash": ("microsoft/mai-voice-2.1-flash", "ru-RU-Masha:MAI-Voice-2.1-Flash"), "MAI Voice 2.1": ("microsoft/mai-voice-2.1", "ru-RU-Masha:MAI-Voice-2.1"), "ElevenLabs v4 Turbo": (E, "sarah"),
-     "Gemini 3.8 Flash Lite": ("google/gemini-3.8-flash-lite-tts", "Kore"), "Qwen 3.1 Flash": ("qwen/qwen-audio-3.1-tts-flash", "longanhuan_v3.1"), "Chatterbox": ("resembleai/chatterbox-multilingual", "default"), "HeyGen Turbo": ("heygen/heygen-voice-1-turbo", "nadine"),
-     "Fish S3 Pro": ("fish-audio/s3-pro", ""), "Voxtral Mini 3.1": ("mistralai/voxtral-mini-tts-3-1", "voice_3150"), "Inworld 2 Flash": ("inworld/inworld-tts-2-flash", "Alyona")}
-T = sorted({t for _, t, *_ in fleurs("ru", "dev", 3, 9)}); random.seed(5); T = random.sample(T, N); a = assess.Assessor("ru"); V = {n: v for n, v in V.items() if not ONLY or n.startswith(ONLY)}
-old = json.load(open(F, encoding="utf8"))["ru"].get("voices", []) if F.exists() else []; out = {x["name"]: x for x in old if isinstance(x, dict)}
+C, N, ONLY = sys.argv[1], 16, tuple(sys.argv[2:])
+V = {"MAI Voice 2.1 Flash": ("microsoft/mai-voice-2.1-flash", {"ru": "ru-RU-Masha:MAI-Voice-2.1-Flash", "cs": "cs-CZ-Harper:MAI-Voice-2.1-Flash"}[C]), "ElevenLabs v4 Turbo": (E, "sarah"), "Gemini 3.8 Flash Lite": ("google/gemini-3.8-flash-lite-tts", "Kore"),
+     "Qwen 3.1 Flash": ("qwen/qwen-audio-3.1-tts-flash", "longanhuan_v3.1"), "HeyGen Turbo": ("heygen/heygen-voice-1-turbo", "nadine")}
+# пробовали и отвергли: Chatterbox (ударение не там в 15% слов), Fish S3 Pro, Voxtral Mini 3.1, Inworld 2 Flash, MAI Voice 2.1 — не лучше и не дешевле
+T = sorted({t for _, t, *_ in fleurs(C, "dev", 3, 9)}); random.seed(5); T = random.sample(T, N); a = assess.Assessor(C); V = {n: v for n, v in V.items() if not ONLY or n.startswith(ONLY)}
+old = json.load(open(F, encoding="utf8")).get(C, {}).get("voices", []) if F.exists() else []; out = {x["name"]: x for x in old if isinstance(x, dict)}
 def fetch(j):
     """Запись в кеш; → (через сколько начал говорить, цена за знак) — только для новой записи."""
     m, v, t = j; p = path(m, v, t); b = {"model": m, "input": t, "response_format": "pcm"} | ({"voice": v} if v else {}); t0 = time.time(); first = None; d = b""
@@ -37,13 +37,15 @@ for n, v in V.items():
     R = [f.result() for f in ALL[n]]
     bad = [r for r in R if isinstance(r, str)]; good = [r for r in R if not isinstance(r, str)]; have = [t for t in T if path(*v, t).exists()]
     if not have: print(f"{n:22} не вышло: {bad[:1]}", flush=True); continue
-    S, k, red, ph = [], 0, 0, 0
+    S, k, red, ph, clean, words = [], 0, 0, 0, 0, 0
     for t in have:
         p = path(*v, t); r = a(audio.load(p), t, False, layers(p))
         for w in r["words"]:
+            words += 1; clean += w["verdict"] != "error"
             k += sum(q["want"] in a.L.VOWELS for q in w["phones"]) > 1; ph += len(w["phones"]); red += sum(q["verdict"] == "error" for q in w["phones"])
             if w["stress"] and w["stress"]["verdict"] == "error": S.append(w["text"])
     u = [c for _, c in good if c is not None]; first = float(np.median([f for f, _ in good if f])) if good else None; usd = 1e6 * float(np.mean(u)) if u else None
-    print(f"{n:22} ударение не там {len(S)} из {k} ({len(S)/k:.1%}) · красных звуков {red/ph:.1%} · первый звук {first and round(first, 2)} с · ${usd and round(usd, 1)} за млн знаков · сбоев {len(bad)}", S[:5], flush=True)
+    print(f"{n:22} чистых слов {clean/words:.1%} · ударение не там {len(S)} из {k} ({len(S)/max(k, 1):.1%}) · красных звуков {red/ph:.1%} · первый звук {first and round(first, 2)} с · ${usd and round(usd, 1)} за млн знаков · сбоев {len(bad)}", S[:5], flush=True)
+    model("voice", v[0], **{C: round(100 * clean / words, 1)}, sec=first and round(first, 1))
     out[n] = (dict(name=n, stress=len(S), words=k, red=round(100 * red / ph, 1), first=first and round(first, 2), usd1m=usd and round(usd, 1)))
-save("ru", "voices", sorted(out.values(), key=lambda x: x["stress"]))
+save(C, "voices", sorted(out.values(), key=lambda x: x["stress"]))

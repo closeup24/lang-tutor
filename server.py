@@ -14,7 +14,7 @@ import httpx
 import numpy as np
 from aiohttp import web
 
-from tutor import DATA, LANGS, ROOT, api, assess, audio, coach, commands, lang, lexicon, models, recognizers, speech
+from tutor import DATA, LANGS, ROOT, api, assess, audio, coach, commands, journal, lang, lexicon, models, recognizers, speech
 
 PORT = int(os.environ.get("LT_PORT", 8791))
 PHRASES = {"ru": ["Он звонит мне каждый день.", "Мышка бежит домой, а кошка спит.", "Жук сидит на большом жёлтом листе.", "Цапля стоит в холодной воде.", "Моя мать купила новую щётку.", "Город большой, но красивый.", "Включи, пожалуйста, свет в коридоре.",
@@ -143,7 +143,7 @@ async def h_turn(req):
     """Одна реплика разговора. Отвечает потоком строк JSON: услышанное → разбор → исправление и ответ со звуком → подсказки. С hello репетитор начинает сам."""
     q = req.query; code = code_of(req); hello = "hello" in q; wav = None if hello else await body_wav(req)
     now = dict(mode=q.get("mode", "fix"), pick=int(q.get("pick", 1)), rate=int(q.get("rate", 0)), lang=code, scene=q.get("scene") or "cafe"); me = models.voice(code, q.get("voice." + code)); model = models.pick("talk", q.get("talk")); lv = q.get("level", "A2")
-    les = TALK.setdefault(q.get("sid", "x"), coach.Lesson(code)); les.code = code; t0 = time.time(); tm = {}; c0 = api.spent["usd"]
+    les = TALK.setdefault(q.get("sid", "x"), coach.Lesson(code)); les.code = code; les.turn = turn = les.turn + 1; t0 = time.time(); tm = {}; api.meter.set(cost := dict(usd=0.0))
     if q.get("cut") and les.hist and les.hist[-1]["role"] == "assistant":      # репетитора перебили: в память — только сказанное вслух
         s = CUT.split(les.hist[-1]["content"])[:int(q["cut"])]
         les.hist[-1]["content"] = (" ".join(s) + " …(перебит)") if s else "…(перебит)"
@@ -195,9 +195,10 @@ async def h_turn(req):
                 while m := CUT.search(talk, spoken):
                     await out.put(talk[spoken:m.start()]); spoken = m.end()
             talk, _, tail = full.partition("###")
-            await out.put(talk.replace(coach.EXIT, "")[spoken:].replace("#", "")); await out.put((tail.strip(), None))
+            await out.put(talk.replace(coach.EXIT, "")[spoken:].replace("#", ""))
             if coach.EXIT in full:                     # сценка сыграна — дальше просто беседа
                 await send(t="set", set=dict(mode="chat"))
+            await out.put((tail.strip(), None))
         except Exception as e:
             await out.put(e)
 
@@ -207,9 +208,20 @@ async def h_turn(req):
         if mj:
             mj.cancel()
         mind = asyncio.Queue(); mj = job(think(les.messages(text, lv, me[2:], now["scene"] if now["mode"] == "scene" else None, note), mind))
-    mind = mj = None
+    mind = mj = slot = None; new = {}; seen = {}; heard = text = fix = tail = ""; said = []
+
+    def aloud():
+        return " ".join(s.strip() for s in said if s.strip())
+
+    async def record():
+        """Журнал: всё об этой реплике, только на этом компьютере."""
+        if q.get("log", "1") != "1":
+            return {}
+        les.talk, n = await run(journal.add, les.talk, q.get("sid", "x"), dict(lang=code, mode=now["mode"], pick=now["pick"], rate=now["rate"], level=lv, heard=heard, text=text, issues=seen.get("issues", []), result=seen, set=new, said=aloud(), fix=len(fix), notes=tail,
+                                models=dict(stt=models.pick("stt", q.get("stt")), guess=models.pick("guess", q.get("guess")), talk=model, voice=me[0]), ms=tm, usd=round(cost["usd"], 6)), wav)
+        return dict(talk=les.talk, n=n)
     try:
-        pl = job(player()); text = fix = ""; stop = False; late = None
+        pl = job(player()); stop = False; late = None
         if hello:
             ask("", coach.ENTER if now["mode"] == "scene" else coach.HELLO if not les.hist else coach.AFTER)
         else:
@@ -239,30 +251,33 @@ async def h_turn(req):
                 ask(text)
             if not d and not foreign:                                  # в просьбе и в чужом языке произношение не судим
                 async def judge():
-                    t1 = time.time() - t0; r = await analyse(wav, text, code, await f); mark("разбор", t1); await send(t="assess", data=r)
+                    t1 = time.time() - t0; r = await analyse(wav, text, code, await f); mark("разбор", t1); seen.update(r); await send(t="assess", data=r)
                     return les.judge(r, r["issues"], now["mode"], now["pick"])
                 if now["mode"] in ("fix", "drill"):
                     fix, stop = await judge()
                 else:                                                  # поправок вслух не будет — ответ разбора не ждёт
                     late = job(judge())
-        said, tail = [], ""
+        les.remember(text, ""); slot = les.hist[-1]    # запоминаем по ходу: перебить могут в любой миг
         for s in CUT.split(fix):
             say(s); said.append(s)
         while not stop:
             x = await mind.get()
+            if les.turn != turn:
+                raise ConnectionResetError
             if isinstance(x, Exception):
                 raise x
             if isinstance(x, tuple):
                 tail = x[0]; break
-            say(x); said.append(x)
-        said = " ".join(s.strip() for s in said if s.strip()); les.remember(text, said)
-        await send(t="say", text=said, fix=len(fix)); await send(t="notes", text=tail)
+            say(x); said.append(x); slot["content"] = aloud().replace("\u0301", "")
+        slot["content"] = aloud().replace("\u0301", "") or "…"
+        await send(t="say", text=aloud(), fix=len(fix)); await send(t="notes", text=tail)
         finished.set(); await pl
         if late:
             await late
-        mark("всё")
-        await send(t="done", ms=tm, usd=round(api.spent["usd"] - c0, 6), total=round(api.spent["usd"], 5))
+        mark("всё"); await send(t="done", ms=tm, usd=round(cost["usd"], 6), total=round(api.spent["usd"], 5), **await record())
     except ConnectionResetError:                       # репетитора перебили: страница закрыла ответ
+        if slot:
+            await record()
         return res
     except Exception as e:
         await send(t="error", text=str(e)[:400]); await send(t="done", ms=tm)
@@ -316,15 +331,78 @@ async def h_marks(req):
     return web.json_response(dict(n=len(z), ok=sum(m["ok"] for m in z)))
 
 
+async def h_try(req):
+    """«Проверь сам»: один этап отдельно, с временем и ценой."""
+    q = req.query; code = code_of(req); stage = req.match_info["stage"]; api.meter.set(cost := dict(usd=0.0)); t0 = time.time(); text = q.get("text", "")[:400]; done = lambda **k: web.json_response(dict(ms=round((time.time() - t0) * 1000), usd=round(cost["usd"], 6), **k))
+    try:
+        if stage == "stt":
+            x = LAST.get(q.get("id", "")); return done(text=await speech.transcribe(HTTP, x["wav"] if x else await body_wav(req), code, q.get("model")))
+        if stage == "guess":
+            new = await lexicon.propose(HTTP, text, code, q.get("model")); got, why = lexicon.explain(text, new, code)
+            return done(new=new, got=got, why=why, late=time.time() - t0 > lexicon.WAIT)
+        if stage == "talk":
+            full = ""; first = None
+            async for x in api.reply(HTTP, [models.pick("talk", q.get("model"))], coach.Lesson(code).messages(text, q.get("level", "A2"), note=coach.MOVES["ответ" if "?" in text else "своё"]), wait=15):
+                full += x; first = first or (round((time.time() - t0) * 1000) if CUT.search(full) or "#" in full else None)
+            talk, _, tail = full.partition("###"); return done(text=talk.replace("#", "").strip(), notes=tail.strip(), first=first or round((time.time() - t0) * 1000))
+        if stage == "voice":
+            v = models.voice(code, q.get("voice")); first = None; p = []
+            async for sr, c in speech.speak(HTTP, text, *v[:2]):
+                first = first or round((time.time() - t0) * 1000); p.append(c)
+            return done(first=first, wav=base64.b64encode(audio.wav_bytes(np.frombuffer(b"".join(p), np.int16).astype(np.float32) / 32768, sr)).decode())
+    except Exception as e:
+        raise web.HTTPBadGateway(text=str(e)[:300])
+    raise web.HTTPNotFound()
+
+
+async def h_keep(req):
+    """Запись для «Проверь сам»: одна на все модели распознавания."""
+    k = uuid.uuid4().hex[:10]; LAST[k] = dict(wav=await body_wav(req), r={}); return web.json_response(dict(id=k))
+
+
+RATING = MARKS.parent / "rating.json"                 # чей ответ или голос понравился больше: личный выбор вслепую
+
+
+async def h_rating(req):
+    d = json.loads(RATING.read_text(encoding="utf8")) if RATING.exists() else {}
+    if req.method == "POST":
+        m = await req.json()
+        for k, won in ((m["win"], 1), (m["lose"], 0)):
+            x = d.setdefault(m["stage"], {}).setdefault(k, [0, 0]); x[0] += won; x[1] += 1
+        RATING.parent.mkdir(parents=True, exist_ok=True); RATING.write_text(json.dumps(d, ensure_ascii=False), encoding="utf8")
+    return web.json_response(d)
+
+
+async def h_journal(req):
+    t = req.match_info.get("talk"); f = req.match_info.get("file")
+    try:
+        if req.method == "DELETE":
+            await run(journal.delete, t); return web.json_response({})
+        if req.method == "POST":
+            m = await req.json(); await run(journal.write, t, dict(mark=m["mark"][:40], n=int(m["n"]), word=(m.get("word") or "")[:60], on=bool(m.get("on", True)))); return web.json_response({})
+        if f:
+            if not re.fullmatch(r"\d{3}\.wav", f):
+                raise FileNotFoundError(f)
+            return web.FileResponse(journal.folder(t) / f)
+        return web.json_response(await run(journal.read, t) if t else await run(journal.talks))
+    except FileNotFoundError:
+        raise web.HTTPNotFound(text="Такой беседы в журнале нет")
+
+
 async def h_reset(req):
     TALK.pop(req.query.get("sid", "x"), None); return web.json_response({})
 
 
+# Адреса, с которых можно открыть страницу: по умолчанию только этот компьютер. Свой адрес с HTTPS и входом — LT_ORIGINS=https://пример.cz
+ORIGINS = {f"http://{h}:{PORT}" for h in ("127.0.0.1", "localhost")} | {o.strip().rstrip("/") for o in os.environ.get("LT_ORIGINS", "").split(",") if o.strip()}
+HOSTS = {o.split("://")[1] for o in ORIGINS}
+
+
 @web.middleware
 async def guard(req, handler):
-    # только этот компьютер: чужая страница в браузере не должна тратить ключ
-    if req.host.split(":")[0] not in ("127.0.0.1", "localhost") or req.headers.get("Origin", f"http://{req.host}") != f"http://{req.host}":
-        raise web.HTTPForbidden(text="Только с этого компьютера")
+    # чужая страница в браузере не должна тратить ключ
+    if req.host not in HOSTS or req.headers.get("Origin", next(iter(ORIGINS))) not in ORIGINS:
+        raise web.HTTPForbidden(text="Этот адрес не разрешён")
     r = await handler(req)
     if not r.prepared:
         r.headers["Cache-Control"] = "no-store"
@@ -348,6 +426,7 @@ sys.path.insert(0, str(ROOT / "lab"))
 DEMO = {c: demo_items(c) for c in LANGS}
 app = web.Application(client_max_size=30 << 20, middlewares=[guard]); app.on_startup.append(start)
 app.add_routes([web.get("/", index), web.get("/api/config", h_config), web.post("/api/assess", h_assess), web.get("/api/say", h_say), web.get("/api/resynth/{id}", h_resynth), web.get("/api/wav/{id}", h_wav), web.get("/api/azure/{id}", h_azure),
-                web.get("/api/demo/{i}", h_demo), web.post("/api/turn", h_turn), web.post("/api/reset", h_reset), web.get("/api/marks", h_marks), web.post("/api/marks", h_mark), web.static("/", ROOT / "web")])
+                web.get("/api/demo/{i}", h_demo), web.post("/api/turn", h_turn), web.post("/api/reset", h_reset), web.post("/api/keep", h_keep), web.post("/api/try/{stage}", h_try), web.get("/api/rating", h_rating), web.post("/api/rating", h_rating),
+                web.get("/api/journal", h_journal), web.delete("/api/journal", h_journal), web.get("/api/journal/{talk}", h_journal), web.delete("/api/journal/{talk}", h_journal), web.post("/api/journal/{talk}", h_journal), web.get("/api/journal/{talk}/{file}", h_journal), web.get("/api/marks", h_marks), web.post("/api/marks", h_mark), web.static("/", ROOT / "web")])
 if __name__ == "__main__":
     web.run_app(app, host="127.0.0.1", port=PORT, print=None)

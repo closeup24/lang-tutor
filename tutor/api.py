@@ -2,6 +2,7 @@
 import asyncio
 import atexit
 import base64
+import contextvars
 import json
 import os
 import sys
@@ -16,6 +17,7 @@ URL = "https://openrouter.ai/api/v1"
 STT = "microsoft/mai-transcribe-2.5"
 spent = {"usd": 0.0, "calls": 0, "by": {}}
 _lock = threading.Lock()
+meter = contextvars.ContextVar("meter", default=None)       # сколько стоил один запрос страницы: {"usd": …}, общий для всех его задач
 
 
 def env(name: str) -> str | None:
@@ -45,9 +47,17 @@ def headers():
     return auth("Authorization", "Bearer " + key()) | {"Content-Type": "application/json"}
 
 
+def failed(what: str, who: str | None, status: int, text: str) -> RuntimeError:
+    """Отказ сервиса человеческими словами: что случилось и что сделать."""
+    say = {401: "ключ не подошёл", 402: "на счету кончились деньги" + (" — пополни: openrouter.ai/settings/credits" if who == "OpenRouter" else ""), 403: "ключу не хватает прав", 429: "слишком много запросов, подожди минуту"}.get(status)
+    return RuntimeError(f"{what}, {who or 'нет ключа'}: {say or f'сбой {status}. {text[:200]}'}")
+
+
 def count(usage: dict | None, who: str = "прочее"):
     with _lock:
         x = float((usage or {}).get("cost") or 0); spent["usd"] += x; spent["calls"] += 1; spent["by"][who] = spent["by"].get(who, 0) + x
+        if (m := meter.get()) is not None:
+            m["usd"] += x
 
 
 @atexit.register
@@ -67,8 +77,13 @@ def post(path: str, body: dict, tries: int = 3) -> httpx.Response:
         if r.status_code not in (408, 429, 500, 502, 503, 504) or k == tries - 1:
             break
     if r.status_code != 200:
-        raise RuntimeError(f"{path} {body.get('model')}: {r.status_code} {r.text[:300]}")
+        raise failed(f"{path} {body.get('model')}", "OpenRouter", r.status_code, r.text)
     return r
+
+
+def get(path: str, **q) -> dict:
+    """Открытые сведения OpenRouter (список моделей и цен); ключ не нужен."""
+    r = _c.get(URL + path, params=q); r.raise_for_status(); return r.json()
 
 
 def transcribe(wav: bytes, lang: str | None = "cs", model: str = STT) -> dict:
@@ -109,7 +124,7 @@ async def reply(http, models: list[str], messages: list, wait: float = 4):
         try:
             async with asyncio.timeout(wait) as limit, http.stream("POST", URL + "/chat/completions", headers=headers(), json={"model": m, "messages": cached(m, messages), "stream": True, "reasoning": {"effort": "low"}, "max_tokens": 700, "usage": {"include": True}, "provider": {"sort": "latency"}}) as g:
                 if g.status_code != 200:
-                    raise RuntimeError(f"{g.status_code} {(await g.aread())[:200]}")
+                    raise failed("Собеседник", "OpenRouter", g.status_code, (await g.aread()).decode(errors="replace"))
                 async for l in g.aiter_lines():
                     if not l.startswith("data: {"):
                         continue
@@ -125,4 +140,4 @@ async def reply(http, models: list[str], messages: list, wait: float = 4):
             err = e
         if said:                                      # начатый ответ другой моделью не продолжаем
             return
-    raise RuntimeError(f"Собеседник не ответил: {err or 'пустой ответ'}")
+    raise err if isinstance(err, RuntimeError) else RuntimeError(f"Собеседник не ответил: {'слишком долго молчит' if isinstance(err, TimeoutError) else err or 'пустой ответ'}")

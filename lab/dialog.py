@@ -4,12 +4,14 @@ python lab/dialog.py after                      все ученики, оба я
 python lab/dialog.py after ru молчун спорщик    только эти
 python lab/dialog.py luna --model openai/gpt-6-luna
 python lab/dialog.py кафе cs уставший --scene cafe
+python lab/dialog.py --price                    цена и скорость всех собеседников
 python lab/dialog.py --compare before after …   слепое сравнение: два судьи из компаний, которых нет среди собеседников
 """
 import argparse, asyncio, collections, json, random, re, statistics as st, sys, time
 sys.path.insert(0, "lab")
 import httpx
 import numpy as np
+import report
 from tutor import OUT, api, audio, coach, lexicon, models, speech
 DIR = OUT / "dialogs"; DIR.mkdir(exist_ok=True)
 STUDENT = "moonshotai/kimi-k3.2-flash"; JUDGES = ["x-ai/grok-4.7", "z-ai/glm-5.4"]
@@ -85,8 +87,25 @@ async def compare(names):
     m = lambda n, **f: [r[3] for r in R if r[2] == n and all(f.get(z, v) == v for z, v in (("j", r[0]), ("c", r[1][0])))]; f = lambda z: f"{np.mean(z):4.1f}" if z else "   —"
     for n in sorted(names, key=lambda n: -np.mean(m(n) or [0])):
         T = [t["first"] for d in X[n].values() for t in d["turns"]]; w = min((r for r in R if r[2] == n), key=lambda r: r[3])
+        report.model("talk", M, ru=round(np.mean(m(n, c="ru")), 1), cs=round(np.mean(m(n, c="cs")), 1)) if (M := next(iter(X[n].values()))["model"]) in models.TALK and n.startswith("m_") else None
         print(f"{n:18} ru {f(m(n, c='ru'))}  cs {f(m(n, c='cs'))}  (судьи {f(m(n, j=JUDGES[0]))} и {f(m(n, j=JUDGES[1]))}) | первое предложение {st.median(T):.1f} с, у 10% дольше {sorted(T)[int(len(T) * .9)]:.1f} | худшее {w[3]:.0f} {w[1]}: {w[4][:110]}")
     json.dump(R, open(DIR / "judged.json", "w", encoding="utf8"), ensure_ascii=False, indent=1)
+async def price(names):
+    """Сколько стоит и когда начинает отвечать каждая модель: одни и те же записанные беседы, реплика за репликой."""
+    D = {d["lang"]: d for d in json.load(open(DIR / "after.json", encoding="utf8")) if d["who"] == "болтун"}
+    async with httpx.AsyncClient(timeout=60) as h:
+        async def one(m):
+            api.meter.set(cost := dict(usd=0.0)); F = []
+            for c, d in D.items():
+                les = coach.Lesson(c)
+                for t in d["turns"]:
+                    t0 = time.time(); full, first = "", None
+                    async for x in api.reply(h, [m], les.messages(t["text"]), wait=20):
+                        full += x; first = first or (time.time() - t0 if re.search(r"[.!?…]\s|#", full) else None)
+                    F.append(first or time.time() - t0); les.remember(t["text"], t["answer"])
+            r = dict(sec=round(st.median(F), 1), slow=round(sorted(F)[int(len(F) * .9)], 1), usd1000=round(1000 * cost["usd"] / len(F), 2)); report.model("talk", m, **r); print(m, r, flush=True)
+        for r in await asyncio.gather(*map(one, names or models.TALK), return_exceptions=True):
+            if r: print("СБОЙ", repr(r)[:200])
 async def main(a):
     J = [(c, w) for c in ("ru", "cs") if not (set(a.what) & {"ru", "cs"}) or c in a.what for w in WHO if not (set(a.what) & set(WHO)) or w in a.what]
     async with httpx.AsyncClient(timeout=60, limits=httpx.Limits(max_connections=40)) as h: R = await asyncio.gather(*(talk(h, c, w, a) for c, w in J), return_exceptions=True)
@@ -95,5 +114,5 @@ async def main(a):
     for c in ("ru", "cs"):
         if z := [d for d in D if d["lang"] == c]: print(f"{a.name} {c}:", stats(z))
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(); p.add_argument("name", nargs="?"); p.add_argument("what", nargs="*"); p.add_argument("--model"); p.add_argument("--scene"); p.add_argument("--turns", type=int, default=12); p.add_argument("--compare", nargs="+"); a = p.parse_args()
-    asyncio.run(compare(a.compare) if a.compare else main(a)); print("потрачено $", round(api.spent["usd"], 3), {k.split("/")[-1]: round(v, 3) for k, v in api.spent["by"].items()})
+    p = argparse.ArgumentParser(); p.add_argument("name", nargs="?"); p.add_argument("what", nargs="*"); p.add_argument("--model"); p.add_argument("--scene"); p.add_argument("--turns", type=int, default=12); p.add_argument("--compare", nargs="+"); p.add_argument("--price", nargs="*"); a = p.parse_args()
+    asyncio.run(compare(a.compare) if a.compare else price(a.price) if a.price is not None else main(a)); print("потрачено $", round(api.spent["usd"], 3), {k.split("/")[-1]: round(v, 3) for k, v in api.spent["by"].items()})

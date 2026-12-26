@@ -6,12 +6,12 @@ import httpx
 import numpy as np
 from cases import VOICES, cases, path
 from feats import fleurs
-from report import save
-from tutor import OUT, api, lexicon
+from report import model, save
+from tutor import OUT, api, lexicon, models
 # верные, но необычные фразы: их трогать нельзя
 ODD = {"ru": ["Лис очень хитрый зверь.", "Мишка сидит в берлоге.", "Я варю суп.", "Дай мне лук и рыбу.", "Он бил по мячу.", "Мне надо брать зонт?", "Стул стоит у окна.", "Лука — мой друг.", "Это кора дерева.", "Моя мама любит мат в шахматах."],
        "cs": ["Máma koupila byt.", "Chce tu být sám.", "Lev je král zvířat.", "Pes má rád kost.", "Byl jsem u kosa v zahradě.", "To je pěkný pás.", "Dej mi ten hrach.", "Piva už nechci.", "Vada je v motoru.", "Žil tam starý král."]}
-c = sys.argv[1]; M = sys.argv[2:]; F = OUT / f"stt_{c}.json"
+c = sys.argv[1]; M = [x for x in sys.argv[2:] if x[0] != "-"]; F = OUT / f"stt_{c}.json"
 if not F.exists():
     J = [(s, v, k) for v in VOICES[c] for s in cases(c, v) for k in (1, 2) if len(s) < 7 and s[4] != "*"]
     with ThreadPoolExecutor(16) as ex: T = list(ex.map(lambda j: api.transcribe(path(*j[1], j[0][j[2]]).read_bytes(), c)["text"], J))
@@ -30,6 +30,7 @@ async def live(T):
         async def one(t):
             async with gate: t0 = time.time(); return await lexicon.restore(h, t, c), time.time() - t0
         return await asyncio.gather(*map(one, T))
+if (OUT / "dialogs/after.json").exists() and "--live" in sys.argv: clean += [t["raw"] for d in json.load(open(OUT / "dialogs/after.json", encoding="utf8")) if d["lang"] == c for t in d["turns"]][::3]
 for m in M or ["как в разговоре"]:
     T = [t for _, t in bad] + clean; c0 = api.spent["usd"]
     if M:
@@ -39,4 +40,5 @@ for m in M or ["как в разговоре"]:
     ok = [norm(r[0]) == norm(x[0]) for x, r in zip(bad, B)]; ch = [(t, r[0]) for t, r in zip(clean, G) if norm(t) != norm(r[0])]; lat = sorted(r[1] for r in Z)
     print(f"{c} {m}: вернула {np.mean(ok):.0%} из {len(ok)}, испортила {len(ch)} из {len(clean)}, {st.median(lat):.1f} с, 90% ≤ {lat[int(len(lat) * .9)]:.1f}, ${usd:.2f} за 1000", ch[:4])
     print("   не вернула:", [(x[1], r[0]) for x, r, o in zip(bad, B, ok) if not o][:14])
+    if m in models.GUESS: model("guess", m, **{c: round(100 * float(np.mean(ok)))}, sec=round(st.median(lat), 1), usd1000=round(usd, 3), **{"spoiled_" + c: len(ch)})
     if not M: save(c, "intent", dict(back=round(100 * float(np.mean(ok))), n=len(ok), spoiled=len(ch), clean=len(clean), sec=round(st.median(lat), 1), usd1000=round(usd, 2)))

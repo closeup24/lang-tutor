@@ -91,7 +91,7 @@ def test_lesson_corrects_then_praises():
     q = coach.issues(STRESS, "ru"); le = coach.Lesson("ru")
     assert "звони\u0301т" in q[0]["text"] and "зво\u0301нит" in q[0]["text"]
     say, stop = le.judge(STRESS, q, "drill")
-    assert stop and "звонит" in say and "второй слог" in say
+    assert stop and "звони\u0301т" in say and "второй слог" in say
     assert le.repeats("Он звонит мне") and not le.repeats("Не знаю")
     assert le.judge(dict(words=[dict(text="звонит", verdict="ok", stress=None, phones=[])]), [], "drill")[0] in coach.GOOD["ru"]
 
@@ -121,6 +121,40 @@ def test_command_changes_only_what_differs():
     now = dict(mode="chat", pick=0, rate=-3, lang="ru")
     assert commands.apply({"pick": "-1"}, now) == {} and commands.apply({"rate": "+1", "lang": "cs"}, now) == {"rate": -2, "lang": "cs"}
     assert coach.done("ru", {"rate": -2}, now) == coach.DONE["ru"]["rate+"] and coach.done("ru", {}, now) == coach.DONE["ru"]["same"]
+
+
+def test_journal(tmp_path, monkeypatch):
+    """Беседа пишется и читается, отметку можно снять, чужой путь не проходит, удаляется только названная беседа (само удаление подменено)."""
+    import numpy as np
+    from tutor import journal
+    monkeypatch.setattr(journal, "DIR", tmp_path); gone = []; monkeypatch.setattr(journal.shutil, "rmtree", gone.append)
+    row = dict(lang="cs", mode="fix", pick=1, heard="Praga je krásná.", text="Praha je krásná.", said="Má tam být h. Ahoj!", fix=14, ms={"всё": 1200}, usd=.004, models=dict(talk="a/b"), issues=[dict(word="Praha", text="нужно h", red=True, level=0)])
+    t, n = journal.add(None, "../../x", dict(row), np.zeros(1600, np.float32)); assert n == 1 and (tmp_path / t / "001.wav").exists()
+    assert journal.add(t, "x", dict(row))[1] == 2
+    for on in (True, False, True):
+        journal.write(t, dict(mark="не то", n=2, on=on))
+    journal.write(t, dict(mark="пропустил ошибку", n=1, word="je")); journal.write(t, dict(mark="пропустил ошибку", n=1, on=False))
+    assert [[m["mark"] for m in x["marks"]] for x in journal.read(t)] == [[], ["не то"]] and journal.talks()[0]["marks"] == 1
+    assert "!! не то" in journal.text(t) and "[Má tam být h.] Ahoj!" in journal.text(t)
+    for bad in ("..", "../x", "", "2026-12-26_1200_a/../b"):
+        with pytest.raises(FileNotFoundError):
+            journal.delete(bad) if bad else journal.folder(bad)
+    (tmp_path / "чужая папка").mkdir(); journal.delete(t); journal.delete(None); assert gone == [tmp_path / t] * 2
+
+
+def test_models_page(monkeypatch):
+    """Наборы собраны из существующих моделей; без ключа модель видна и сказано, чего не хватает; не мерили — силы нет."""
+    from tutor import models
+    keys = {"OPENROUTER_API_KEY"}; monkeypatch.setattr(api, "env", lambda k: "x" if k in keys else None)
+    for s in models.SETS.values():
+        assert all(s[k] in models.STAGES[k] for k in models.STAGES) and all(any(v[0] == s["voice"] for v in models.VOICES[c].values()) for c in models.VOICES)
+    p = models.page({"models": {"talk": {models.BEST["talk"]: dict(ru=8.6, usd1000=2.5, sec=1.4)}}}); t = {m["id"]: m for m in p["stages"]["talk"]}
+    assert t[models.BEST["talk"]]["best"] and t[models.BEST["talk"]]["score"] == {"ru": 8.6} and round(t[models.BEST["talk"]]["hour"], 2) == .3 and not t["openai/gpt-6.2-sol"]["score"]
+    assert not any(m["need"] for m in p["stages"]["stt"]); keys.clear(); assert all("OPENROUTER_API_KEY" in m["need"] for m in models.page({})["stages"]["talk"])
+
+
+def test_failure_in_plain_words():
+    assert "кончились деньги" in str(api.failed("Голос", "OpenRouter", 402, "{…}")) and "ключ не подошёл" in str(api.failed("Голос", "Azure", 401, ""))
 
 
 @pytest.fixture(scope="module", params=["ru", "cs"])
