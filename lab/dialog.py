@@ -7,7 +7,7 @@ python lab/dialog.py кафе cs уставший --scene cafe
 python lab/dialog.py --price                    цена и скорость всех собеседников
 python lab/dialog.py --compare before after …   слепое сравнение: два судьи из компаний, которых нет среди собеседников
 """
-import argparse, asyncio, collections, json, random, re, statistics as st, sys, time
+import argparse, asyncio, json, random, re, statistics as st, sys, time
 sys.path.insert(0, "lab")
 import httpx
 import numpy as np

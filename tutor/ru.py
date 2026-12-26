@@ -75,8 +75,8 @@ _UNSTRESSED = set("уже или чтобы она они оно его её и�
 def _accentor():
     import warnings
     warnings.filterwarnings("ignore")
-    from silero_stress import load_accentor
-    return load_accentor()
+    from . import accentor
+    return accentor()
 
 
 @lru_cache(maxsize=20000)

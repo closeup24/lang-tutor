@@ -136,8 +136,8 @@ async def h_turn(req):
         async with lock:
             await res.write((json.dumps(k, ensure_ascii=False) + "\n").encode())
 
-    def mark(k, since=0.0):
-        tm.setdefault(k, round((time.time() - t0 - since) * 1000))
+    def mark(k):                                                       # через сколько после конца реплики готов шаг
+        tm.setdefault(k, round((time.time() - t0) * 1000))
 
     def job(c):
         jobs.append(asyncio.create_task(c)); return jobs[-1]
@@ -207,7 +207,7 @@ async def h_turn(req):
         if hello:
             ask("", coach.ENTER if now["mode"] == "scene" else coach.HELLO if not les.hist else coach.AFTER)
         else:
-            f = job(layers(wav))                                       # слух не ждёт распознавания
+            f = job(layers(wav)); f.add_done_callback(lambda _: mark("слух"))      # слух не ждёт распознавания
             text = await speech.transcribe(HTTP, wav, code, q.get("stt")); mark("распознавание")
             if not text:
                 await send(t="done", empty=True); return res
@@ -235,7 +235,7 @@ async def h_turn(req):
                 ask(text)
             if not d and not foreign:                                  # в просьбе и в чужом языке произношение не судим
                 async def judge():
-                    t1 = time.time() - t0; r = await analyse(wav, text, code, await f, fo); mark("разбор", t1); seen.update(r); await send(t="assess", data=r)
+                    r = await analyse(wav, text, code, await f, fo); mark("разбор"); seen.update(r); await send(t="assess", data=r)
                     return les.judge(r, r["issues"], now["mode"], now["pick"])
                 if now["mode"] in ("fix", "drill"):
                     fix, stop = await judge()
@@ -344,6 +344,11 @@ ORIGINS = {f"http://{h}:{PORT}" for h in ("127.0.0.1", "localhost")} | {o.strip(
 HOSTS = {o.split("://")[1] for o in ORIGINS}
 
 
+PICTURES = "https://static.arasaac.org https://api.openverse.org https://upload.wikimedia.org https://pixabay.com https://cdn.pixabay.com https://images.pexels.com"      # миниатюры при выборе картинки
+SAFE = {"Content-Security-Policy": f"default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: {PICTURES}; media-src 'self' blob:; connect-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Permissions-Policy": "microphone=(self), camera=(), geolocation=()"}
+
+
 @web.middleware
 async def guard(req, handler):
     # чужая страница в браузере не должна тратить ключ
@@ -351,8 +356,13 @@ async def guard(req, handler):
         raise web.HTTPForbidden(text="Этот адрес не разрешён")
     r = await handler(req)
     if not r.prepared:
-        r.headers["Cache-Control"] = "no-store"
+        r.headers.update(SAFE); r.headers["Cache-Control"] = "public, max-age=2592000" if req.path.startswith("/vendor/") else "no-cache" if not req.path.startswith("/api/") else "private, max-age=31536000" if req.path.startswith("/api/picture/") else "no-store"
     return r
+
+
+async def healthz(_):
+    """Жив ли сайт и что на нём запущено: смотрит Docker и hosting/release.sh."""
+    return web.json_response(dict(ok=set(A) == set(ready()), langs=list(A), commit=os.environ.get("LT_COMMIT", "")))
 
 
 async def index(_):
@@ -372,7 +382,7 @@ async def start(app):
 sys.path.insert(0, str(ROOT / "lab"))
 DEMO = {c: demo_items(c) for c in ready()}
 app = web.Application(client_max_size=30 << 20, middlewares=[guard, site_api.door]); app.on_startup.append(start)
-app.add_routes([web.get("/", index), web.get("/api/config", h_config), web.post("/api/assess", h_assess), web.get("/api/say", h_say), web.get("/api/wav/{id}", h_wav), web.get("/api/azure/{id}", h_azure), web.get("/api/demo/{i}", h_demo), web.post("/api/turn", h_turn), web.post("/api/reset", h_reset),
+app.add_routes([web.get("/", index), web.get("/healthz", healthz), web.get("/api/config", h_config), web.post("/api/assess", h_assess), web.get("/api/say", h_say), web.get("/api/wav/{id}", h_wav), web.get("/api/azure/{id}", h_azure), web.get("/api/demo/{i}", h_demo), web.post("/api/turn", h_turn), web.post("/api/reset", h_reset),
                 web.post("/api/keep", h_keep), web.post("/api/try/{stage}", h_try), web.get("/api/rating", h_rating), web.post("/api/rating", h_rating), *site_api.R, web.static("/", ROOT / "web")])
 if __name__ == "__main__":
     web.run_app(app, host=os.environ.get("LT_HOST", "127.0.0.1"), port=PORT, print=None)

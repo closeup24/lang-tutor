@@ -9,7 +9,7 @@ import numpy as np
 import soundfile as sf
 from aiohttp import web
 
-from tutor import LANGS, NATIVE, api, cards, coach, commands, lexicon, models, store
+from tutor import LANGS, NATIVE, api, cards, coach, commands, lexicon, models, scores, store
 
 R = web.RouteTableDef()
 COOKIE = "lt"
@@ -134,6 +134,16 @@ async def keys(req):
     d = await req.json(); store.set_key(req["user"]["id"], d.get("name", ""), d.get("value", "")); return ok()
 
 
+@R.post("/api/scores")
+async def fresh_scores(req):
+    """Скачать свежие оценки Artificial Analysis ключом хозяина."""
+    boss(req)
+    try:
+        return ok(await asyncio.to_thread(scores.update))
+    except RuntimeError as e:
+        raise store.Refused(str(e))
+
+
 # ---------- словарик ----------
 @R.get("/api/words")
 async def words(req):
@@ -185,10 +195,16 @@ async def word_drop(req):
     f, w = card(req); store.drop_word(f, w["id"]); return ok()
 
 
+@R.get("/api/said")
+async def said(req):
+    """Все разы, когда звучало любое слово или фраза, даже если их нет в словарике."""
+    return ok([dict(turn=t, score=s, **x) for t, s, x in await run(store.said, pair(req), req.query.get("text", "")[:200])])
+
+
 @R.get(r"/api/words/{id:\d+}/pictures")
 async def pictures(req):
     f, w = card(req); q = req.query.get("q") or w["about"].get("picture") or w["text"]
-    return ok(query=q, found=await cards.pictures(req.app["http"], q, w["text"], f["target"]))
+    return ok(query=q, found=await cards.pictures(req.app["http"], q, w["text"], f["target"], "" if "q" in req.query else w["about"].get("noun", "")))
 
 
 @R.post(r"/api/words/{id:\d+}/upload")
@@ -273,7 +289,7 @@ async def agents(req):
     f = pair(req); p = store.prefs("folder", f["id"]); u = store.prefs("user", req["user"]["id"]); les = coach.Lesson(f["target"], f["native"], p.get("own", "")); v = models.voice(f["target"], p.get("voice"))
     talk = les.messages("…", p.get("level", "A2"), v[2:], note=" ")[0]["content"]; scene = coach.Lesson(f["target"], f["native"]).messages("…", p.get("level", "A2"), v[2:], "cafe", " ")[0]["content"]
     return ok(talk=dict(model=models.pick("talk", u.get("talk")), prompt=talk, moves=coach.MOVES, round=coach.ROUND, short=coach.SHORT, scene=scene, own=p.get("own", ""), memory=80), guess=dict(model=models.pick("guess", u.get("guess")), prompt=lexicon.ASK.format(t="…", s=lexicon.SAMPLES[f["target"]]), wait=lexicon.WAIT),
-              commands=dict(model=commands.MODEL, prompt=commands.ASK.format(t="…"), names=list(commands.KEYS)), cards=dict(model=models.pick("guess", u.get("guess")), prompt=cards.FILL.format(what=coach.SPEAK[f["target"]][3], own=coach.SPEAK[f["native"]][3], t="…", ctx="", art="")),
+              commands=dict(model=commands.MODEL, prompt=commands.ASK.format(t="…"), names=list(commands.KEYS)), cards=dict(model=models.pick("guess", u.get("guess")), prompt=cards.FILL.format(what=coach.SPEAK[f["target"]][3], own=coach.SPEAK[f["native"]][3], t="…", ctx="", art="", tr="…")),
               rules=dict(pick=[dict(name=n, from_=t) for n, t in zip(coach.PICKS, coach.PICK)], open=coach.OPEN[f["target"]], good=coach.GOOD[f["target"]], tips={coach.lang(f["target"]).LETTER.get(k, k): t for k, t in coach.TIPS[f["target"]].items()}))
 
 

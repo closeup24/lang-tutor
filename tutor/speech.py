@@ -44,7 +44,7 @@ async def speak(http, text: str, model: str, voice: str, rate: int = 0):
         text = text.replace("\u0301", "")
     if by == models.AZ:
         url, h = azure("tts.speech.microsoft.com/cognitiveservices/v1"); t = escape(text)
-        q = dict(url=url, headers=h | {"Content-Type": "application/ssml+xml", "X-Microsoft-OutputFormat": "raw-24khz-16bit-mono-pcm", "User-Agent": "lang-tutor"},
+        q = dict(url=url, headers=h | {"Content-Type": "application/ssml+xml", "X-Microsoft-OutputFormat": "raw-24khz-16bit-mono-pcm", "User-Agent": "speech-client"},
                  content=f'<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="{voice[:5]}"><voice name="{voice}">{f"<prosody rate={chr(34)}{pace[0]}{chr(34)}>{t}</prosody>" if pace else t}</voice></speak>'.encode())
     elif by == models.EL:
         q = dict(url=f"https://api.elevenlabs.io/v1/text-to-speech/{EL_VOICES[voice]}/stream", params={"output_format": "pcm_24000"}, headers=api.auth("xi-api-key", api.env("ELEVENLABS_API_KEY")), json={"text": text, "model_id": model.split("/")[1].replace("-", "_")})

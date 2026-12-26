@@ -26,7 +26,7 @@ def rows(code, part):
     return dev[:70] + [("бессмысл. " + v[1][:12], path(*v, s), t) for v, s, t in items(code, "test")]
 if __name__ == "__main__":
     c = sys.argv[1]                                   # храним текст, а не звуки: правила чтения можно менять, не считая слои заново
-    for part in ("dev", "train"):
+    for part in sys.argv[2:] or ("dev", "train"):
         t0 = time.time(); I = rows(c, part)
         if c == "cs" and part == "train":             # ещё и синтезатор с точно заданными длинами
             from tutor import synth

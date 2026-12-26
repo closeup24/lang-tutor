@@ -4,12 +4,14 @@ python -m tutor.scores          скачать оценки (нужен бесп
 Страница показывает эти числа только с подписью источника. В Git файл не кладём: данные чужие.
 """
 import json
+import os
 import sys
 import time
+from pathlib import Path
 
 from . import DATA, api
 
-URL, FILE = "https://artificialanalysis.ai/api/v2", DATA / "scores.json"
+URL, FILE = "https://artificialanalysis.ai/api/v2", Path(os.environ.get("LT_HOME") or DATA) / "scores.json"
 KINDS = dict(talk="language/models/free", voice="media/text-to-speech/models/free", stt="media/speech-to-text/models/free")
 key = lambda s: s.lower().split(",")[0].replace(".", "-").replace("_", "-").removesuffix("-provider-voice")
 
@@ -52,13 +54,19 @@ def load() -> dict:
     return out
 
 
+def update() -> dict:
+    """Скачать и записать; возвращает, сколько чего нашлось."""
+    d = fetch(); n = {k: len(v) for k, v in d.items()}; FILE.parent.mkdir(exist_ok=True)
+    FILE.write_text(json.dumps(d | {"at": time.strftime("%Y-%m-%d")}, ensure_ascii=False), encoding="utf8"); return n
+
+
 if __name__ == "__main__":
     from . import models
     try:
-        d = fetch()
+        update()
     except RuntimeError as e:
         sys.exit(str(e))
-    d["at"] = time.strftime("%Y-%m-%d"); FILE.parent.mkdir(exist_ok=True); FILE.write_text(json.dumps(d, ensure_ascii=False), encoding="utf8")
+    d = json.loads(FILE.read_text(encoding="utf8"))
     market = {key(m.split("/")[-1]): (m, i, o, c) for m, (_, i, o, c) in models._market().items()}; ours = set(models.TALK)
     print("Собеседники, лучше которых за эти деньги нет (цена — час разговора на OpenRouter):"); top = 0
     rows = sorted(((models.hour("talk", i, o, c), x["score"], m) for k, x in d["talk"].items() if k in market for m, i, o, c in [market[k]] if o), key=lambda r: (r[0], -r[1]))

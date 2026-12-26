@@ -10,18 +10,19 @@ from . import api, coach, ipa, models, store
 FILL = """Ученик учит {what} язык, его родной — {own}. Он добавил в словарик: «{t}»{ctx}.
 Составь карточку. Ответь строго одним объектом JSON без пояснений:
 {{"text": "то же слово или фраза без опечаток: существительное — в именительном падеже{art}, глагол — как сказал ученик; фразу не переделывай",
-"translation": "перевод на {own}: одно-два самых ходовых значения",
+"translation": "{tr}",
 "example": "короткий живой пример на изучаемом языке, до 9 слов, слово в нём стоит так, как его говорят",
 "example_translation": "перевод примера на {own}",
 "note": "одна полезная мелочь на {own} языке: род, управление, частая ловушка для ученика с его родным языком; нет такой — пустая строка",
 "forms": ["если это одно слово — другие его формы, которые ученик может сказать: падежи, числа, времена, до 14 штук; для фразы — пустой список"],
-"picture": "2–4 английских слова для поиска фотографии, по которой слово легко вспомнить: предмет или действие, а не понятие"}}"""
+"noun": "одно английское слово: что нарисовать, чтобы вспомнить это слово или фразу; предмет или действие, а не понятие",
+"picture": "2–4 английских слова для поиска такой фотографии"}}"""
 
 
 async def fill(http, text: str, native: str, target: str, context: str = "", model: str | None = None) -> dict:
     """Перевод, пример и подсказка для картинки одной дешёвой просьбой к модели."""
     S = coach.SPEAK; m = models.pick("guess", model)
-    ask = FILL.format(what=S[target][3], own=S[native][3], t=text, ctx=f", он встретил это в реплике: «{context[:200]}»" if context else "", art=" с артиклем" if target == "es" else "")
+    ask = FILL.format(what=S[target][3], own=S[native][3], t=text, ctx=f", он встретил это в реплике: «{context[:200]}»" if context else "", art=" с артиклем" if target == "es" else "", tr="короткое объяснение значения, до 6 слов" if native == target else f"перевод на {S[native][3]}: одно-два самых ходовых значения")
     r = await http.post(api.URL + "/chat/completions", headers=api.headers(), json={"messages": [{"role": "user", "content": ask}], "max_tokens": 900, "reasoning": {"effort": "low"}, "response_format": {"type": "json_object"}, "usage": {"include": True}, **api.terms(m)})
     if r.status_code != 200:
         raise api.failed("Карточка", models.OR, r.status_code, r.text)
@@ -30,7 +31,7 @@ async def fill(http, text: str, native: str, target: str, context: str = "", mod
         x = json.loads(t[t.index("{"):t.rindex("}") + 1])
     except ValueError:
         raise RuntimeError("Модель ответила не карточкой — попробуй ещё раз или впиши сам")
-    out = {k: " ".join(str(x.get(k) or "").split())[:300] for k in ("text", "translation", "example", "example_translation", "note", "picture")}
+    out = {k: " ".join(str(x.get(k) or "").split())[:300] for k in ("text", "translation", "example", "example_translation", "note", "picture", "noun")}
     fs = x.get("forms") if isinstance(x.get("forms"), list) else []
     return out | dict(forms=[str(f)[:40] for f in fs[:16] if len(str(f).split()) == 1], ipa=ipa(out["text"] or text, target), same=native == target)
 
@@ -47,7 +48,7 @@ async def _json(http, url, **k):
 async def _arasaac(http, q, code):
     """Пиктограммы ARASAAC: рисованные, понятные, есть почти для каждого бытового слова."""
     d = await _json(http, f"https://api.arasaac.org/v1/pictograms/{code}/search/{quote(q, safe='')}")
-    return [dict(url=f"https://static.arasaac.org/pictograms/{x['_id']}/{x['_id']}_500.png", thumb=f"https://static.arasaac.org/pictograms/{x['_id']}/{x['_id']}_300.png", by="Sergio Palao, ARASAAC", license="CC BY-NC-SA", page=f"https://arasaac.org/pictograms/{code}/{x['_id']}") for x in d[:6]]
+    return [dict(url=f"https://static.arasaac.org/pictograms/{x['_id']}/{x['_id']}_500.png", thumb=f"https://static.arasaac.org/pictograms/{x['_id']}/{x['_id']}_300.png", by="Sergio Palao, ARASAAC", license="CC BY-NC-SA", page=f"https://arasaac.org/pictograms/{code}/{x['_id']}") for x in d if not (x.get("sex") or x.get("violence"))][:6]
 
 
 async def _pixabay(http, q, _):
@@ -78,10 +79,10 @@ async def _commons(http, q, _):
     return out
 
 
-async def pictures(http, query: str, text: str, code: str) -> list[dict]:
+async def pictures(http, query: str, text: str, code: str, noun: str = "") -> list[dict]:
     """До 20 картинок из всех источников вперемешку. Не ответил один — обойдёмся остальными."""
     q = " ".join(query.split())[:80] or text; one = text.split()[0] if len(text.split()) == 1 else ""
-    jobs = [_pixabay(http, q, code), _pexels(http, q, code), _openverse(http, q, code), _commons(http, q, code), _arasaac(http, q.split()[-1] if one == "" else q.split()[0], "en")] + ([_arasaac(http, one, code)] if one and code in ("ru", "cs", "es") else [])
+    jobs = [_pixabay(http, q, code), _pexels(http, q, code), _openverse(http, q, code), _commons(http, q, code), _arasaac(http, noun or q, "en")] + ([_arasaac(http, one, code)] if one and code in ("ru", "cs", "es") else [])
     got = [x for x in await asyncio.gather(*jobs, return_exceptions=True) if isinstance(x, list) and x]; out, seen = [], set()
     for k in range(12):
         for x in got:

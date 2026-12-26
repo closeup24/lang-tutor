@@ -38,8 +38,8 @@ _FREE = set("також коли вже усе його йому мене теб
 def _accentor():
     import warnings
     warnings.filterwarnings("ignore")
-    from silero_stress import load_accentor
-    return load_accentor("ukr")
+    from . import accentor
+    return accentor("ukr")
 
 
 @lru_cache

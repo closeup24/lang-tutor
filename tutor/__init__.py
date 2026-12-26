@@ -15,6 +15,14 @@ def lang(code: str):
     return importlib.import_module(f"tutor.{code}")
 
 
+def accentor(*a):
+    """Ударения Silero. При загрузке библиотека оставляет всей программе одно ядро и выключает обучение — возвращаем как было."""
+    import torch
+    n, g = torch.get_num_threads(), torch.is_grad_enabled()
+    from silero_stress import load_accentor
+    x = load_accentor(*a); torch.set_num_threads(n); torch.set_grad_enabled(g); return x
+
+
 def ready() -> tuple[str, ...]:
     """Языки, для которых скачаны обученные слои."""
     return tuple(c for c in LANGS if (MODELS / f"{c}_head.pt").exists() and (MODELS / f"{c}_limits.json").exists())

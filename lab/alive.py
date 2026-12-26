@@ -2,7 +2,7 @@
 
 Рейтинг Artificial Analysis не говорит, на каких языках слушали, поэтому проверяем на своих. Слушатель — машина: последнее слово за твоими ушами («Проба голоса» на странице).
 """
-import base64, collections, json, random, sys, time
+import base64, collections, json, sys, time
 from concurrent.futures import ThreadPoolExecutor
 import httpx, numpy as np
 from tutor import OUT, api, audio
