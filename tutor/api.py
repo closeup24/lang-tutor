@@ -68,6 +68,7 @@ def _ledger():
             f.write(json.dumps(dict(at=time.strftime("%Y-%m-%d %H:%M"), what=" ".join(map(os.path.basename, sys.argv[:3])), usd=round(spent["usd"], 5), calls=spent["calls"]), ensure_ascii=False) + "\n")
 
 
+PLAIN = {"service_tier": "default"}                    # иначе среди «быстрых» поставщиков попадаются приоритетные — вчетверо дороже
 _c = httpx.Client(timeout=90, http2=False, limits=httpx.Limits(max_connections=40))
 
 
@@ -105,7 +106,7 @@ def speak(text: str, model: str, voice: str | None, **kw) -> tuple[bytes, int]:
 
 
 def chat(model: str, messages: list, **kw) -> dict:
-    d = post("/chat/completions", {"model": model, "messages": messages, "usage": {"include": True}, **kw}).json(); count(d.get("usage"))
+    d = post("/chat/completions", {"model": model, "messages": messages, "usage": {"include": True}, **PLAIN, **kw}).json(); count(d.get("usage"))
     return d
 
 
@@ -122,7 +123,7 @@ async def reply(http, models: list[str], messages: list, wait: float = 4):
     said, err = False, None
     for m in models:
         try:
-            async with asyncio.timeout(wait) as limit, http.stream("POST", URL + "/chat/completions", headers=headers(), json={"model": m, "messages": cached(m, messages), "stream": True, "reasoning": {"effort": "low"}, "max_tokens": 700, "usage": {"include": True}, "provider": {"sort": "latency"}}) as g:
+            async with asyncio.timeout(wait) as limit, http.stream("POST", URL + "/chat/completions", headers=headers(), json={"model": m, "messages": cached(m, messages), "stream": True, "reasoning": {"effort": "low"}, "max_tokens": 700, "usage": {"include": True}, "provider": {"sort": "latency"}, **PLAIN}) as g:
                 if g.status_code != 200:
                     raise failed("Собеседник", "OpenRouter", g.status_code, (await g.aread()).decode(errors="replace"))
                 async for l in g.aiter_lines():
