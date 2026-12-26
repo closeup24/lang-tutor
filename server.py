@@ -233,7 +233,7 @@ async def h_turn(req):
             wish = job(commands.recognise(HTTP, heard)); asks = commands.NET.search(heard) or commands.find(heard)[0]
             if not asks:                                               # собеседнику разбор не нужен — думает сразу
                 ask(text)
-            if not known and not foreign and (text := await lexicon.restore(HTTP, text, code, model=q.get("guess"))) != heard and not asks:         # имел в виду другое слово — собеседник начинает заново
+            if not known and not foreign and (text := await lexicon.restore(HTTP, text, code, lexicon.WAIT if now["mode"] in ("fix", "drill") else 1.5, q.get("guess"))) != heard and not asks:         # имел в виду другое слово — собеседник начинает заново
                 ask(text)
             if text != heard:
                 await send(t="heard", text=text, raw=heard)
@@ -280,7 +280,12 @@ async def h_turn(req):
             await record()
         return res
     except Exception as e:
-        await send(t="error", text=str(e)[:400]); await send(t="done", ms=tm)
+        try:                                           # собеседник не ответил, но поправка уже готова — пусть прозвучит
+            if fix:
+                await send(t="say", text=fix, fix=len(fix)); finished.set(); await pl
+            await send(t="error", text=str(e)[:400]); await send(t="done", ms=tm, usd=round(cost["usd"], 6))
+        except ConnectionResetError:
+            pass
     finally:
         for x in jobs:
             x.cancel()

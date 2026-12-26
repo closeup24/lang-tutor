@@ -1,4 +1,4 @@
-"""Итоги проверок для вкладки «Качество»: каждая проверка пишет свою часть в web/quality.json."""
+"""Итоги проверок для страницы («Проверь сам» и список моделей): каждая проверка пишет свою часть в web/quality.json."""
 import json, datetime
 from tutor import ROOT
 F = ROOT / "web/quality.json"

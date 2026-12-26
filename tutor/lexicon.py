@@ -3,13 +3,15 @@
 Быстрая модель предлагает нужное слово, а правила пропускают замену, только если оно есть в словаре и почти то же самое.
 """
 import asyncio
+import collections
 import re
 import unicodedata
 from functools import lru_cache
 
 from . import MODELS, api, lang, models
 
-WAIT = 1.6                                           # дольше разговор не держим: останется дословный текст
+missed = collections.Counter()                       # сколько раз догадки не было: экзамен по этому видит, что его числам верить нельзя
+WAIT = 2.2                                           # дольше разговор не держим: останется дословный текст
 SAMPLES = {"ru": "«открой тверь» (дверь), «болит шивот» (живот), «идёт сильный дочь» (дождь), «налей мне сог» (сок), «поставь на пор» (пол)",
            "cs": "«otevři tveře» (dveře), «mám velký hlat» (hlad), «prší celý ten» (den), «jdu do skoly» (školy), «to je mala ryba» (malá)"}
 ASK = """Реплика ученика после распознавания речи: «{t}»
@@ -74,12 +76,15 @@ def accept(text: str, new: str, code: str) -> str:
 
 async def propose(http, text: str, code: str, model: str | None = None) -> str:
     q = {"model": models.pick("guess", model), "messages": [{"role": "user", "content": ASK.format(t=text, s=SAMPLES[code])}], "max_tokens": 500, "reasoning": {"effort": "low"}, "usage": {"include": True}, "provider": {"sort": "latency"}}
-    d = (await http.post(api.URL + "/chat/completions", headers=api.headers(), json=q)).json(); api.count(d.get("usage"), "догадка")
+    r = await http.post(api.URL + "/chat/completions", headers=api.headers(), json=q)
+    if r.status_code != 200:
+        raise api.failed("Догадка", models.OR, r.status_code, r.text)
+    d = r.json(); api.count(d.get("usage"), "догадка")
     return (d["choices"][0]["message"].get("content") or "").strip(" «»\"\n")
 
 
 async def restore(http, text: str, code: str, wait: float = WAIT, model: str | None = None) -> str:
     try:
         return accept(text, await asyncio.wait_for(propose(http, text, code, model), wait), code)
-    except Exception:                                 # опоздала или не ответила — обойдёмся без догадки
-        return text
+    except Exception as e:                            # опоздала или не ответила — обойдёмся без догадки
+        missed["опоздала" if isinstance(e, TimeoutError) else "сбой"] += 1; return text
