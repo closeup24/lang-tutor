@@ -118,8 +118,8 @@ async function turn(blob, hello) {
         if (e.t === "audio") { put(); if (e.text) bt.textContent = shown = (shown + " " + e.text).trim(); chunk(e); }
         if (e.t === "say") { put(); bt.lang = S.lang; bt.replaceChildren(e.fix ? h("strong", {}, e.text.slice(0, e.fix)) : "", e.text.slice(e.fix)); }
         if (e.t === "notes" && e.text) { tr.textContent = e.text; tr.hidden = !S.tr; bt.after(h("button", { class: "link", onclick: () => { S.tr = !S.tr; save(); $$(".tr").forEach(x => x.hidden = !S.tr); } }, "перевод")); }
-        if (e.t === "error") { put(); bot.append(h("p", "raw", "Сбой: " + e.text)); }
-        if (e.t === "done") { if (e.empty) { me.remove(); T.rows.pop(); } else if (e.ms) { Object.assign(row, e); T.usd += e.usd || 0; put(); end.replaceChildren(...tools(row, me, hello)); } }
+        if (e.t === "error") { put(); bot.append(h("p", "trouble", ...e.text.split(/(openrouter\.ai\/\S+)/).map(x => x.startsWith("openrouter.ai/") ? h("a", { href: "https://" + x, target: "_blank", rel: "noopener" }, x) : x))); }
+        if (e.t === "done") { if (e.empty) { me.remove(); T.rows.pop(); } else if (e.ms) { Object.assign(row, e); T.usd += e.usd || 0; put(); end.replaceChildren(...tools(row, me, hello).filter(Boolean)); } }
         scroll(); } }
   } catch (e) { if (e.name !== "AbortError") { state("off", "Сбой: " + e.message); mt.textContent = heard || "Не дошло до сервера"; } }
   if (id === T.turn) { T.abort = null; if (!T.speaking) T.bye ? finish() : rest(); }
@@ -128,7 +128,7 @@ function tools(row, me, hello) {     // под ответом: сколько ж
   const flag = (mark, n, word) => api("api/journal/" + row.talk, { method: "POST", body: JSON.stringify({ mark, n, word }) });
   const bad = row.n && h("button", { class: "link", "aria-pressed": "false", title: "Ответ не о том или скучный: отметить в журнале", onclick: async e => { const b = e.target; try { await flag("не то", row.n); b.setAttribute("aria-pressed", "true"); b.textContent = "отмечено: не то"; } catch (x) { oops(x); } } }, "не то");
   if (row.n && !hello && row.r) { const b = h("button", { class: "link", onclick: () => { const box = sheet("Где я ошибся?", h("p", "dim", "Нажми на слово, которое ты произнёс неверно, а репетитор этого не заметил.")); box.append(h("div", "row", [...row.r.words.map(w => w.text), "вся фраза"].map(w => h("button", { onclick: async () => { try { await flag("пропустил ошибку", row.n, w); b.textContent = `отмечено: ${w}`; b.disabled = true; history.back(); } catch (x) { oops(x); } } }, w)))); } }, "пропустил ошибку"); me.append(h("div", "end", b)); }
-  return [h("button", { class: "link", onclick: () => costSheet(row) }, `${num((row.ms["первый звук"] || 0) / 1000, 1)} с · ${usd(row.usd)}`), bad];
+  return [row.ms["первый звук"] && h("button", { class: "link", onclick: () => costSheet(row) }, `${num((row.ms["первый звук"] || 0) / 1000, 1)} с · ${usd(row.usd)}`), bad];
 }
 const STEP = { "распознавание": "распознать слова", "догадка": "понять, что имелось в виду", "разбор": "разобрать звуки", "собеседник": "начать придумывать ответ", "первый звук": "заговорить", "всё": "договорить и записать" };
 function costSheet(row) { sheet("Куда ушло время", h("p", "dim", "Через сколько секунд после твоей реплики был готов каждый шаг. Шаги идут одновременно, поэтому не складываются."), h("dl", "facts", Object.entries(row.ms).filter(([k]) => STEP[k]).sort((a, b) => a[1] - b[1]).flatMap(([k, v]) => [h("dt", {}, STEP[k]), h("dd", {}, num(v / 1000, 1) + " с")]), h("dt", {}, "цена реплики"), h("dd", {}, usd(row.usd)), h("dt", {}, "весь разговор"), h("dd", {}, usd(T.usd)))); }
@@ -184,7 +184,7 @@ function more() {
     opt("Уровень чешского", seg("Уровень", ["A1", "A2", "B1", "B2"].map(x => [x, x]), S.level, v => set({ level: v }))),
     opt("Ждать после твоей фразы", seg("Пауза", [[.6, "0,6 с"], [.8, "0,8 с"], [1.2, "1,2 с"], [2, "2 с"]], S.pause, v => set({ pause: v }))),
     opt("Записывать в журнал", seg("Журнал", [[1, "да"], [0, "нет"]], +S.log, v => set({ log: !!v }))),
-    h("p", "dim", "Пауза и голос сменятся со следующей реплики, пауза — после перезапуска разговора. Журнал лежит только на этом компьютере."), h("p", {}, h("a", { href: "#how", onclick: e => { e.preventDefault(); history.back(); setTimeout(() => location.hash = "how", 60); } }, "Выбрать модели и сравнить цены")));
+    h("p", "dim", "Голос сменится со следующей реплики, пауза — когда начнёшь разговор заново. Журнал лежит только на этом компьютере."), h("p", {}, h("a", { href: "#how", onclick: e => { e.preventDefault(); history.back(); setTimeout(() => location.hash = "how", 60); } }, "Выбрать модели и сравнить цены")));
 }
 
 /* ---------- разделы ---------- */

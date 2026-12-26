@@ -5,7 +5,7 @@ sys.path.insert(0, "lab")
 from cases import VOICES, cases, path
 from report import save
 import torch
-from tutor import OUT, assess, audio, recognizers as R
+from tutor import OUT, assess, audio, coach, recognizers as R
 LAY = OUT / "layers"; LAY.mkdir(exist_ok=True)
 def layers(p):
     """Слои слуха записи. Зависят только от неё, поэтому лежат в кеше: повторный экзамен идёт секунды и без видеокарты."""
@@ -45,4 +45,7 @@ if __name__ == "__main__":
     print(f"   голос сам исправил ошибку, не в счёт: {len(SAME)}", SAME[:12])
     print("   пропускает:", "; ".join(f"{k} ×{n}" for k, n in miss.most_common(12)))
     G = collections.Counter((s[1], w["text"], (p["want"], p["heard"]) if p else "ударение") for s, v, g, _ in Q for w in g["words"] for p in [q for q in w["phones"] if q["verdict"] == "error"] + ([None] if w["stress"] and w["stress"]["verdict"] == "error" else [])); print("   ругает зря:", "; ".join(f"{t} [{w}] {h} ×{n}" for (t, w, h), n in G.most_common(14)))
-    save(c, "exam", dict(total=tot, kinds={k: dict(caught=pc(x, 0), named=pc(x, 1), word=pc(x, 6), n=len(x)) for k, x in K.items()}, voices={k: dict(word=pc(x, 6), falsered=pc(x, 3), n=len(x)) for k, x in V.items()}))
+    seen = lambda r, k, word=None: any(q["level"] <= k and word in (None, q["word"]) for q in coach.issues(r, c))
+    picks = [[round(100 * float(np.mean([seen(b, k, s[3]) for s, _, _, b in Q]))), round(100 * float(np.mean([seen(g, k) for _, _, g, _ in Q])))] for k in range(len(coach.PICKS))]
+    print("   придирчивость (замечено нужное слово / верных фраз задето зря):", "; ".join(f"{t} {a}% / {b}%" for t, (a, b) in zip(coach.PICKS, picks)))
+    save(c, "exam", dict(total=tot, picks=picks, kinds={k: dict(caught=pc(x, 0), named=pc(x, 1), word=pc(x, 6), n=len(x)) for k, x in K.items()}, voices={k: dict(word=pc(x, 6), falsered=pc(x, 3), n=len(x)) for k, x in V.items()}))

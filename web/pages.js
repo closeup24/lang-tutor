@@ -5,7 +5,7 @@ const PC = "этот компьютер";
 const STOPS = [
   { id: "ear", name: "Твой голос", line: "both", local: "Silero VAD, в браузере", io: "микрофон → запись реплики", about: "Маленькая модель прямо на странице ловит, когда ты начал и закончил говорить. Поэтому репетитора можно перебивать." },
   { id: "stt", name: "Слова", line: "say", stage: "stt", test: "stt", io: "запись → текст", about: "Пишет услышанное дословно: и «Мишка бежит домой», и «Praga je krásná». Ударение исправляет молча, поэтому звуки слушает другая модель." },
-  { id: "guess", name: "Догадка", line: "say", stage: "guess", test: "guess", io: "текст → что ты имел в виду", about: "Модель предлагает нужное слово, а правила пускают замену, только если слово есть в словаре и отличается на один-два звука. Не успела за 1,6 с — остаётся дословный текст." },
+  { id: "guess", name: "Догадка", line: "say", stage: "guess", test: "guess", io: "текст → что ты имел в виду", about: "Модель предлагает нужное слово, а правила пускают замену, только если слово есть в словаре и отличается на один-два звука. Не успела за 2,2 с — остаётся дословный текст." },
   { id: "sounds", name: "Звуки", line: "how", test: "sounds", local: "PhoneticXEUS + своя настройка на каждый язык", io: "запись → звуки, каждые 20 мс", about: "Слышит звуки, а не слова: не знает, что ты хотел сказать, и поэтому ничего за тебя не исправляет." },
   { id: "rules", name: "Сравнение", line: "how", test: "sounds", local: "правила чтения, для русского ещё silero-stress", io: "догадка и звуки → пометки", about: "По тексту вычисляет, какие звуки, ударения и долготы должны быть, и сравнивает с услышанным. Где законны два чтения (за́мок и замо́к), не придирается." },
   { id: "coach", name: "Правила репетитора", line: "how", local: "код, без нейросети", io: "пометки → одна поправка", about: "Выбирают самую важную ошибку по твоей придирчивости и готовые слова к ней. Нейросеть здесь не участвует: она выдумывала бы ошибки." },
@@ -19,6 +19,7 @@ function choose(stage, id) {     // выбрать модель; у голоса
 }
 
 /* ---------- как работает ---------- */
+const refocus = (box, label) => [...box.querySelectorAll("fieldset")].find(f => f.querySelector("legend").textContent === label)?.querySelector("input:checked")?.focus({ preventScroll: true });     // раздел рисуется заново — клавиатура остаётся на той же полоске
 let view = "do";
 function how() {
   const box = $("#how"), ex = Q[S.lang]?.example, max = Math.max(...Object.keys(C.stages).map(k => chosen(k).hour || 0));
@@ -29,8 +30,8 @@ function how() {
     return !ex ? [h("p", {}, "Примера для этого языка ещё нет.")] : sample(s.id, ex);
   };
   const same = k => Object.entries(C.sets[k]).every(([s, id]) => chosen(s).id === id), cur = Object.keys(SETS).find(same);
-  box.replaceChildren(h("h1", {}, "Как работает"), seg("Что показать", [["do", "Что происходит"], ["cost", "Цена"], ["case", "На примере"]], view, v => { view = v; how(); }, "wide"),
-    view === "cost" ? h("div", {}, h("p", "sum", "≈ " + usd(hourly())), h("p", "dim", `за час разговора: примерно ${C.hour.turns} твоих реплик и столько же ответов.`), seg("Готовый набор", Object.entries(SETS).map(([k, t]) => [k, t]), cur, k => { for (const [s, id] of Object.entries(C.sets[k])) choose(s, id); how(); }, "wide"), h("p", "dim", cur ? C.why[cur] : "Свой набор: ты выбрал модели сам.")) :
+  box.replaceChildren(h("h1", {}, "Как работает"), seg("Что показать", [["do", "Что происходит"], ["cost", "Цена"], ["case", "На примере"]], view, v => { view = v; how(); refocus(box, "Что показать"); }, "wide"),
+    view === "cost" ? h("div", {}, h("p", "sum", "≈ " + usd(hourly())), h("p", "dim", `за час разговора: примерно ${C.hour.turns} твоих реплик и столько же ответов.`), seg("Готовый набор", Object.entries(SETS).map(([k, t]) => [k, t]), cur, k => { for (const [s, id] of Object.entries(C.sets[k])) choose(s, id); how(); refocus(box, "Готовый набор"); }, "wide"), h("p", "dim", cur ? C.why[cur] : "Свой набор: ты выбрал модели сам.")) :
       h("p", { style: "margin-top:12px" }, view === "do" ? "Одна запись едет сразу по двум линиям. Нажми на станцию, чтобы узнать подробности и выбрать модель." : ex ? `Ученик сказал «${ex.say.replace(".", "")}» вместо «${ex.text.replace(".", "")}». Вот что получилось на каждой станции.` : ""),
     h("p", "lines", h("span", {}, "что сказано"), h("span", {}, "как сказано")),
     h("ol", "line", STOPS.map((s, i) => h("li", `stop ${s.line}${i ? "" : " first"}${i === STOPS.length - 1 ? " end" : ""}`, h("i"), h("button", { onclick: () => stopSheet(s) }, h("h3", {}, s.name), ...inside(s))))),
@@ -68,7 +69,7 @@ function models(stage) {
 function table(head, rows) { return h("div", "t", h("table", {}, h("tr", {}, head.map(x => h("th", {}, x))), rows.map(r => h("tr", {}, r.map(x => h("td", {}, x)))))); }
 const WEAK = {
   ru: ["Живых ошибок в больших проверках ещё не было: экзамен сделан синтезированными голосами. Отмечай пометки «верно» и «зря» — это и будет настоящая проверка.", "В разговоре фраза неизвестна заранее. «Дом» → «том» остаётся осмысленным, и ошибку не отличить от другого слова. Для точной проверки есть «Проверь сам» → «Звуки».", "Ударение в служебных словах (уже, меня, если) не судим: в живой речи они почти безударны.", "Картавое «р» отдельно не проверено."],
-  cs: ["Живых ошибок в больших проверках ещё не было: экзамен сделан синтезированными голосами.", "Долгота гласных — самое слабое место: на строгой ступени почти в каждой третьей верной фразе появляется лишняя пометка. Поэтому обычная ступень часть ошибок пропускает нарочно.", "Ударение не оцениваем: у самих чехов первый слог звучит сильнейшим лишь в 31% слов.", "Грамматику репетитор не разбирает: может лишь повторить твою мысль уже верно."] };
+  cs: ["Живых ошибок в больших проверках ещё не было: экзамен сделан синтезированными голосами.", "Долгота гласных — самое слабое место: на строгой ступени почти в каждой третьей верной фразе появляется лишняя пометка. Поэтому обычная ступень часть ошибок пропускает нарочно.", "Ударение не оцениваем: у самих чехов первый слог звучит сильнейшим лишь в 31% слов.", "Грамматику репетитор не разбирает: может лишь повторить твою мысль уже верно. И сам изредка ошибается в падежах: при чтении 96 его ответов нашлось около пяти ошибок."] };
 
 /* ---------- проверь сам ---------- */
 let R = {}, at = "stt"; const TESTS = { stt: "Слова", guess: "Догадка", sounds: "Звуки", talk: "Ответ", voice: "Голос" };
@@ -76,7 +77,7 @@ const than = (ms, sec) => !sec ? "" : ms / 1000 < sec * .75 ? " — быстре
 const verdict = (ms, cost, sec) => h("p", "verdict", h("b", {}, num(ms / 1000, 1) + " с"), than(ms, sec), " · ", h("b", {}, cost < .00005 ? "меньше $0,0001" : "$" + num(cost, 4)));
 async function tryIt(to) {
   if (TESTS[to]) at = to; const box = $("#try"), page = h("div"); try { R = await api("api/rating"); } catch {}
-  box.replaceChildren(h("h1", {}, "Проверь сам"), seg("Этап", Object.entries(TESTS), at, v => { at = v; history.replaceState(null, "", "#try/" + v); tryIt(v); }, "wide"), page); page.style.marginTop = "18px"; TRY[at](page);
+  box.replaceChildren(h("h1", {}, "Проверь сам"), seg("Этап", Object.entries(TESTS), at, v => { at = v; history.replaceState(null, "", "#try/" + v); tryIt(v).then(() => refocus(box, "Этап")); }, "wide"), page); page.style.marginTop = "18px"; TRY[at](page);
 }
 const post = (stage, q, body) => api(`api/try/${stage}?` + new URLSearchParams({ lang: S.lang, level: S.level, ...q }), { method: "POST", body });
 const field = (label, v) => h("textarea", { class: "big", "aria-label": label, rows: Math.ceil(v.length / 34), lang: S.lang, spellcheck: "false" }, v);
@@ -106,14 +107,14 @@ const TRY = {
   },
   guess(p) {
     const F = { ru: ["Сопака громко лает", "Мишка бежит в норку от кота", "Он бил по мячу", "Дай мне сапку, на улице холодно"], cs: ["Praga je krásná", "Mám rád cerveny jablko", "Piju kávu s mléko", "Jdu do skoly"] }[S.lang], i = field("Фраза с ошибкой", F[0]), out = h("div"), b = h("button", "main", "Проверить");
-    b.onclick = async () => { wait(out); try { const r = await post("guess", { text: i.value, model: model("guess").id }); out.replaceChildren(h("div", "res", h("p", "said", r.got), h("p", {}, r.got === i.value ? "Осталось как было." : "Так поймёт репетитор."), ...r.why.map(([x, y, ok, w]) => h("p", ok ? "yes" : "no", `«${x}» → «${y}»: ${w}`)), r.why.length ? "" : h("p", "dim", "Модель ничего менять не предложила."), verdict(r.ms, r.usd, model("guess").sec), r.late && h("p", "dim", "В разговоре мы ждём не дольше 1,6 с, поэтому этот ответ опоздал бы."))); } catch (e) { fail(out, e); } };
+    b.onclick = async () => { wait(out); try { const r = await post("guess", { text: i.value, model: model("guess").id }); out.replaceChildren(h("div", "res", h("p", "said", r.got), h("p", {}, r.got === i.value ? "Осталось как было." : "Так поймёт репетитор."), ...r.why.map(([x, y, ok, w]) => h("p", ok ? "yes" : "no", `«${x}» → «${y}»: ${w}`)), r.why.length ? "" : h("p", "dim", "Модель ничего менять не предложила."), verdict(r.ms, r.usd, model("guess").sec), r.late && h("p", "dim", "В разговоре мы ждём не дольше 2,2 с, поэтому этот ответ опоздал бы."))); } catch (e) { fail(out, e); } };
     p.append(h("p", {}, "Напиши фразу с перепутанным звуком. Модель предложит нужное слово, а правила решат, верить ли ей."), i, h("div", "row small", F.map(t => h("button", { onclick: () => { i.value = t; b.click(); } }, t))), h("div", "row", b), out, big(guessFacts(), models("guess")));
   },
   sounds(p) {
     const l = C.langs[S.lang]; let k = 0; const i = field("Фраза для чтения", l.phrases[0]), st = h("p", { class: "status", role: "status" }), out = h("div"), b = h("button", "main", "Прочитать вслух");
     const check = async blob => { st.textContent = "Разбираю…"; try { const r = await api(`api/assess?${new URLSearchParams({ lang: S.lang, text: i.value })}`, { method: "POST", body: blob }); if (!r.words.length) throw new Error("В записи не слышно речи"); st.textContent = `Готово за ${num(r.ms / 1000, 1)} с. Нажми на слово, чтобы услышать себя.`; out.replaceChildren(result(r)); } catch (e) { st.textContent = e.message; } };
     b.onclick = async () => { try { const a = await listen(t => { st.textContent = t; b.textContent = "Стоп"; b.classList.add("live"); }); if (a) await check(a); else if (a === null) st.textContent = ""; } catch (e) { st.textContent = e.message; } b.textContent = "Прочитать вслух"; b.classList.remove("live"); };
-    const demo = h("select", { "aria-label": "Готовый пример с ошибкой", id: "demo", onchange: async e => { const d = l.demo[e.target.value]; e.target.value = ""; if (!d) return; i.value = d.text; check(await (await fetch(`api/demo/${d.i}?lang=${S.lang}`)).blob()); } }, h("option", { value: "" }, "Готовый пример…"), l.demo.map(d => h("option", { value: d.i }, d.note)));
+    const demo = h("select", { "aria-label": "Готовый пример с ошибкой", id: "demo", onchange: async e => { const d = l.demo[e.target.value]; e.target.value = ""; if (!d) return; i.value = d.text; check(await (await fetch(`api/demo/${d.i}?lang=${S.lang}`)).blob()); } }, h("option", { value: "" }, "Пример…"), l.demo.map(d => h("option", { value: d.i }, d.note)));
     p.append(h("p", {}, "Фраза известна заранее, поэтому проверка здесь самая точная. Прочитай её или впиши свою."), i, h("div", "row", b, h("button", { onclick: () => play(sayUrl(i.value)).catch(oops) }, "▶ Как надо"), h("button", { onclick: () => { i.value = l.phrases[k = (k + 1) % l.phrases.length]; out.replaceChildren(); st.textContent = ""; } }, "Другая фраза"), demo, h("label", { class: "file" }, h("input", { type: "file", accept: "audio/*", class: "sr", onchange: e => e.target.files[0] && check(e.target.files[0]) }), h("span", {}, "Файл"))), st, out); quality(p);
   },
   talk(p) {
