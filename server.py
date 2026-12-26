@@ -62,15 +62,23 @@ async def analyse(wav, text, code, f=None, folder=None):
     return r
 
 
+LONGEST = 60                                          # секунд в одной записи
+
+
 async def body_wav(req) -> np.ndarray:
+    """Присланная запись. Не длиннее минуты: слуху на неё нужно до полугигабайта памяти, а на пять минут — уже больше, чем есть у сервера."""
     b = await req.read()
     if b[:4] == b"RIFF":
-        return audio.load(b)
-    p = await asyncio.create_subprocess_exec("ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1", stdin=-1, stdout=-1, stderr=-1)
-    o, e = await p.communicate(b)
-    if not o:
-        raise web.HTTPBadRequest(text="Не удалось прочитать звук: " + e.decode(errors="replace")[:200])
-    return np.frombuffer(o, np.int16).astype(np.float32) / 32768
+        x = audio.load(b)
+    else:                                             # файлу из сети разрешаем только сам звук: ни других файлов, ни адресов
+        p = await asyncio.create_subprocess_exec("ffmpeg", "-loglevel", "error", "-protocol_whitelist", "pipe", "-i", "pipe:0", "-t", str(LONGEST + 1), "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1", stdin=-1, stdout=-1, stderr=-1)
+        o, e = await p.communicate(b)
+        if not o:
+            raise web.HTTPBadRequest(text="Не удалось прочитать звук: " + e.decode(errors="replace")[:200])
+        x = np.frombuffer(o, np.int16).astype(np.float32) / 32768
+    if len(x) > LONGEST * 16000:
+        raise web.HTTPBadRequest(text="Слишком длинно: за один раз — до минуты")
+    return x
 
 
 async def h_assess(req):

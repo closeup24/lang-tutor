@@ -182,6 +182,8 @@ def set_key(user: int, name: str, value: str):
         put("delete from secret where user=? and name=?", user, name); return
     if len(v) > 300 or re.search(r"[^\x21-\x7e]", v):
         raise Refused("Это не похоже на ключ: в нём пробелы или русские буквы")
+    if name == "AZURE_SPEECH_REGION" and not re.fullmatch(r"[a-z][a-z0-9]{2,29}", v):
+        raise Refused("Регион — одно слово латиницей, например northeurope")      # он попадает в адрес запроса: чужой адрес сюда не вписать
     put("insert into secret values(?,?,?) on conflict(user,name) do update set value=excluded.value", user, name, _box().encrypt(v.encode()))
 
 

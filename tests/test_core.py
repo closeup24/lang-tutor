@@ -187,7 +187,7 @@ def test_people(base):
     """Вход только по одноразовому приглашению; отключённый и чужая сессия не проходят; ключи лежат зашифрованными."""
     t = base.invite(None, admin=True); s = base.join(t, "Анна", "длинный пароль"); u = base.who(s); assert u["name"] == "Анна" and u["admin"]
     for bad in (lambda: base.join(t, "Пётр", "длинный пароль"), lambda: base.join(base.invite(1), "анна", "длинный пароль"), lambda: base.join(base.invite(1), "Пётр", "коротко"), lambda: base.join(base.invite(1, days=-1), "Пётр", "длинный пароль"),
-                lambda: base.login("Анна", "не тот пароль"), lambda: base.login("Никто", "длинный пароль"), lambda: base.set_key(u["id"], "PATH", "x"), lambda: base.set_key(u["id"], "OPENROUTER_API_KEY", "два слова")):
+                lambda: base.login("Анна", "не тот пароль"), lambda: base.login("Никто", "длинный пароль"), lambda: base.set_key(u["id"], "PATH", "x"), lambda: base.set_key(u["id"], "AZURE_SPEECH_REGION", "evil.example/#"), lambda: base.set_key(u["id"], "OPENROUTER_API_KEY", "два слова")):
         with pytest.raises(base.Refused):
             bad()
     base.set_key(u["id"], "OPENROUTER_API_KEY", "sk-проверка".replace("проверка", "test")); assert base.wallet(u["id"]) == {"OPENROUTER_API_KEY": "sk-test"} and base.wallet(99) == {}
