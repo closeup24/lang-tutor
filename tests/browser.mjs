@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 const PART = process.argv.slice(2), part = p => !PART.length || PART.includes(p),
   port = 9300 + Math.floor(Math.random() * 600), dir = mkdtempSync(join(tmpdir(), "lt-")), PAGE = process.env.LT_URL || "http://127.0.0.1:8793/";
-const SHOTS = "out/design/astra/browser";
+const SHOTS = process.env.LT_SHOTS || "out/browser";
 mkdirSync(SHOTS, {recursive:true});
 const chrome = process.env.CHROME || ["/opt/pw-browsers/chromium", "C:/Program Files/Google/Chrome/Application/chrome.exe"].find(existsSync) || "google-chrome";
 const ch = spawn(chrome, ["--headless=new", ...(process.platform === "linux" ? ["--no-sandbox"] : []),
