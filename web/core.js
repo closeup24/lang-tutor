@@ -15,7 +15,7 @@ let C, Q = {}, ME, ctx;
 /* ---------- сервер ---------- */
 const at = (url, q = {}) => { const u = new URL(url, document.baseURI); if (S.pair && !u.searchParams.has("pair")) u.searchParams.set("pair", S.pair); for (const [k, v] of Object.entries(q)) if (v != null) u.searchParams.set(k, v); return u.href; };
 async function api(url, body, method) {
-  const raw = body instanceof Blob, r = await fetch(at(url), body === undefined && !method ? {} : { method: method || "POST", body: raw ? body : body === undefined ? undefined : JSON.stringify(body) });
+  const raw = body instanceof Blob, r = await fetch(at(url), body === undefined && !method ? {} : { method: method || "POST", body: raw ? body : body === undefined ? undefined : JSON.stringify(body) }).catch(e => { throw e.name === "AbortError" ? e : new Error("Нет связи с сервером"); });
   if (r.status === 401 && ME?.user) { ME = { site: true, user: null }; route(); }
   if (!r.ok) throw new Error(await r.text() || `Сервер ответил ${r.status}`); return r.json();
 }
@@ -126,7 +126,10 @@ async function start() {
   try {
     ME = await api("api/me"); if (!ME.user) { route(); document.body.dataset.ready = 1; return; }
     [C, Q] = await Promise.all([api("api/config"), fetch("quality.json").then(r => r.ok ? r.json() : {}).catch(() => ({}))]); await enter();
-  } catch (e) { $("#state").textContent = "Сервер не отвечает: " + e.message; return; }
+  } catch (e) {
+    $("#dock").hidden = $("#top").hidden = true; addEventListener("online", () => location.reload()); document.body.dataset.ready = 1;
+    fill($("#hero"), h("h1", {}, "Нет связи"), h("p", {}, "Репетитор слушает и думает на сервере, поэтому без сети не разговаривает. Появится связь — откроюсь сам."), h("p", "dim", e.message + "."), h("button", { class: "main", onclick: () => location.reload() }, "Попробовать снова")); return;
+  }
   $("#call").onclick = call; $("#fixes").onclick = summary; $("#pair").onclick = pairSheet; $("#addword").onclick = () => addSheet(); state("off"); route(); document.body.dataset.ready = 1;
 }
 addEventListener("pagehide", () => { if (Object.keys(dirty).length) navigator.sendBeacon(at("api/prefs"), JSON.stringify(dirty)); });
