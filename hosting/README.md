@@ -14,7 +14,7 @@
 
 ## По шагам, с ПК
 
-0. **Комплект слоёв.** Пока выпуск `kit-v2` не опубликован на GitHub, сайт получит только русский и чешский. Файл `kit-v2.zip` собирает `uv run python tools/fetch.py --pack`, публикует его команда:
+0. **Комплект слоёв.** Пока выпуск `kit-v2` не опубликован на GitHub, сайт получит только русский и чешский. Готовый файл `kit-v2.zip` положи в `out/` и опубликуй. Переобучил слой — собери новый комплект: `uv run python tools/fetch.py --pack`, и впиши его контрольную сумму в `KITS` в `tools/fetch.py`.
 
    ```powershell
    gh release create kit-v2 out/kit-v2.zip --title "Комплект для запуска, пять языков" --notes "Слои поверх PhoneticXEUS (CC BY-NC-SA), FLEURS (CC BY 4.0), ukrainian-word-stress (MIT). Записи экзамена прочитали нейроголоса."
