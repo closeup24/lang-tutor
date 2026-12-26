@@ -245,6 +245,11 @@ button.track:hover { background: color-mix(in srgb, var(--quiet), transparent 55
 
 .agent { border-top: 1px solid var(--line); padding: 18px 0 6px; }
 .agent:first-of-type { border-top: 0; }
+.agent > * + * { margin-top: 9px; }
+.agent > h2 + p { margin-top: 4px; }
+.agent > details:last-child { border-bottom: 0; }
+.page-content .picks, .page-content .mode-list { margin: 12px 0; }
+.page-content > .meter-label { margin: 14px 0; }
 .prompt { background: var(--quiet); border-radius: 16px; padding: 14px 16px; font-size: 15px; display: grid; gap: 7px; }
 .prompt .li { padding-left: 15px; position: relative; }
 .prompt .li::before { content: "·"; position: absolute; left: 3px; font-weight: 800; color: var(--ok); }
@@ -263,6 +268,23 @@ mark { background: var(--sun); color: var(--ink); border-radius: 4px; padding: 0
 .tiles > div { background: var(--quiet); border-radius: 16px; padding: 13px 14px; }
 .tiles b { display: block; font-size: 26px; font-weight: 750; line-height: 1.1; }
 .tiles span { font-size: 14px; color: var(--muted); }
+
+/* «Проверь сам»: пять вкладок в строку, части отделены воздухом, большие проверки — чертой */
+.seg.five label { flex: 1 1 auto; }
+.seg.five span { padding: 8px 3px; font-size: clamp(13px, 3.75vw, 15px); overflow-wrap: normal; }
+.try > * + *, .try section > * + * { margin-top: 14px; }
+.try > :empty { display: none; }
+.try h2 { font-size: 21px; }
+.try section h3, .try section > h3 { margin-top: 24px; }
+.try section > h3 + *, .try h2 + * { margin-top: 7px; }
+.try > section, .try > div:has(> h2), .try > div:has(> div > h2) { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--line); }
+.try > div > h2 + .t { margin-top: 7px; }
+.try section > div:not(.t, .tiles, .voices) > * + * { margin-top: 12px; }
+.try .row { gap: 8px; }
+.try th, .try td { overflow-wrap: normal; }
+.try td:first-child, .try th:first-child { padding-left: 0; }
+.try .voices { margin-top: 14px; }
+.voices h3 em { font-style: normal; font-size: 13px; font-weight: 650; background: var(--good); color: var(--ok); border-radius: 99px; padding: 3px 9px; margin-left: 8px; letter-spacing: 0; white-space: nowrap; vertical-align: 2px; }
 
 /* ==================== КЛЮЧИ, ЛЮДИ И ВХОД ==================== */
 .keylist li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 70px; padding: 12px 0; border-bottom: 1px solid var(--line); }

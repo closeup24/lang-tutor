@@ -169,7 +169,7 @@ async function tryPage(box, to) {
   const k = TESTS[to] ? to : "stt", page = h("div", "try");
   try { R = await api("api/rating"); } catch {}
   const body = h("div", "page-wrap page-content",
-    seg("Этап", Object.entries(TESTS), k, v => { history.replaceState(null, "", "#inside/" + v); tryPage(box, v).then(() => refocus(box, "Этап")); }),
+    seg("Этап", Object.entries(TESTS), k, v => { history.replaceState(null, "", "#inside/" + v); tryPage(box, v).then(() => refocus(box, "Этап")); }, "five"),
     page);
   fill(box, pageHead("Проверь сам", "mint", "gears", "", "", "#inside"), body);
   TRY[k](page);
